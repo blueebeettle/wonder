@@ -1,0 +1,148 @@
+import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import { Check, Loader2, Minus, Plus, RefreshCw } from 'lucide-react';
+import type { TopicNodeData } from '../../types/graph';
+
+function getCategoryAccent(
+  category: string,
+  mode: TopicNodeData['mode']
+): string {
+  if (mode === 'fictional') return 'bg-[#8B7CF6]';
+  if (mode === 'real-world') return 'bg-[#38BDF8]';
+  const lower = category.toLowerCase();
+  if (lower.includes('phenomenon') || lower.includes('geography')) {
+    return 'bg-[#38BDF8]';
+  }
+  if (lower.includes('theory') || lower.includes('lore')) {
+    return 'bg-[#8B7CF6]';
+  }
+  return 'bg-[#9CA3AF]';
+}
+
+export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
+  const {
+    id,
+    title,
+    category,
+    mode,
+    isCentral,
+    isSelected,
+    isHighlighted,
+    isDimmed,
+    canExpand,
+    isExpanded,
+    expansionStatus = isExpanded ? 'expanded' : 'unexpanded',
+    onExpand,
+  } = data;
+
+  const baseBorder = isCentral
+    ? 'border-[#8B7CF6]/70 bg-[#181C26]'
+    : 'border-white/[0.11] bg-[#15181E]';
+
+  const stateClasses = isSelected
+    ? 'border-[#8B7CF6] ring-2 ring-[#8B7CF6]/45 bg-[#1B202C]'
+    : isHighlighted
+      ? 'border-[#38BDF8]/60 bg-[#191E28]'
+      : baseBorder;
+
+  const isClickableExpand =
+    expansionStatus === 'unexpanded' || expansionStatus === 'failed';
+
+  return (
+    <div
+      className={`group relative rounded-2xl border px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.38)] transition-all duration-200 ${
+        isCentral ? 'w-[228px] min-h-[86px]' : 'w-[200px] min-h-[76px]'
+      } ${stateClasses} ${isDimmed ? 'opacity-40' : 'opacity-100'}`}
+    >
+      {/* Hidden handles for clean radial connections */}
+      <Handle
+        type="target"
+        position={Position.Top}
+        isConnectable={false}
+        className="!h-1 !w-1 !border-0 !bg-transparent !opacity-0"
+      />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        isConnectable={false}
+        className="!h-1 !w-1 !border-0 !bg-transparent !opacity-0"
+      />
+
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+              isCentral ? 'bg-[#8B7CF6]' : getCategoryAccent(category, mode)
+            }`}
+          />
+          <span className="truncate text-[10px] font-medium uppercase tracking-wider text-[#9CA3AF]">
+            {category}
+          </span>
+        </div>
+
+        {!isCentral && canExpand && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isClickableExpand && onExpand) {
+                onExpand(id);
+              }
+            }}
+            disabled={!isClickableExpand}
+            title={
+              expansionStatus === 'loading'
+                ? 'Loading connections...'
+                : expansionStatus === 'expanded'
+                  ? 'Connections expanded'
+                  : expansionStatus === 'exhausted'
+                    ? 'No further connections available'
+                    : expansionStatus === 'failed'
+                      ? 'Expansion failed — click to retry'
+                      : 'Expand connections (or double-click)'
+            }
+            aria-label={
+              expansionStatus === 'loading'
+                ? `Loading ${title} connections`
+                : expansionStatus === 'expanded'
+                  ? `${title} expanded`
+                  : expansionStatus === 'exhausted'
+                    ? `${title} has no further connections`
+                    : expansionStatus === 'failed'
+                      ? `Retry expanding ${title}`
+                      : `Expand ${title}`
+            }
+            className={`nodrag nopan inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[10px] transition-colors ${
+              expansionStatus === 'expanded'
+                ? 'cursor-default border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#7DD3FC]'
+                : expansionStatus === 'loading'
+                  ? 'cursor-wait border-[#8B7CF6]/40 bg-[#8B7CF6]/15 text-[#A89CF8]'
+                  : expansionStatus === 'exhausted'
+                    ? 'cursor-default border-white/[0.06] bg-white/[0.03] text-[#6B7280]'
+                    : expansionStatus === 'failed'
+                      ? 'cursor-pointer border-amber-400/40 bg-amber-400/10 text-amber-300 hover:bg-amber-400/20'
+                      : 'cursor-pointer border-white/10 bg-[#1E232D] text-[#9CA3AF] hover:border-[#8B7CF6]/50 hover:text-[#F2EFE9]'
+            }`}
+          >
+            {expansionStatus === 'loading' && (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            )}
+            {expansionStatus === 'expanded' && <Check className="h-3 w-3" />}
+            {expansionStatus === 'exhausted' && <Minus className="h-3 w-3" />}
+            {expansionStatus === 'failed' && <RefreshCw className="h-3 w-3" />}
+            {expansionStatus === 'unexpanded' && <Plus className="h-3 w-3" />}
+          </button>
+        )}
+      </div>
+
+      <p
+        className={`mt-1.5 leading-snug text-[#F2EFE9] ${
+          isCentral
+            ? 'font-editorial text-[19px] font-normal tracking-tight'
+            : 'text-[13px] font-medium'
+        }`}
+      >
+        {title}
+      </p>
+    </div>
+  );
+}

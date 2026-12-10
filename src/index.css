@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Newsreader", Georgia, Cambria, "Times New Roman", serif;
+
+  --color-bg-base: #0F1115;
+  --color-bg-elevated: #15181E;
+  --color-bg-surface: #1A1E26;
+  --color-bg-hover: #212631;
+
+  --color-text-primary: #F2EFE9;
+  --color-text-secondary: #9CA3AF;
+  --color-text-muted: #6B7280;
+
+  --color-accent-violet: #8B7CF6;
+  --color-accent-violet-muted: rgba(139, 124, 246, 0.14);
+  --color-accent-cyan: #38BDF8;
+  --color-accent-cyan-muted: rgba(56, 189, 248, 0.12);
+
+  --color-border-subtle: rgba(255, 255, 255, 0.07);
+  --color-border-default: rgba(255, 255, 255, 0.11);
+}
+
+:root {
+  color-scheme: dark;
+  --rh-bg-base: #0F1115;
+  --rh-bg-elevated: #15181E;
+  --rh-bg-surface: #1A1E26;
+  --rh-text-primary: #F2EFE9;
+  --rh-text-secondary: #9CA3AF;
+  --rh-text-muted: #6B7280;
+  --rh-accent-violet: #8B7CF6;
+  --rh-accent-cyan: #38BDF8;
+  --rh-border-subtle: rgba(255, 255, 255, 0.07);
+  --rh-shadow-card: 0 8px 28px rgba(0, 0, 0, 0.28);
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--rh-bg-base);
+  color: var(--rh-text-primary);
+  margin: 0;
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+/* Subtle dot-grid background for the Explore workspace canvas */
+.bg-dot-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Restrained custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.18);
+}

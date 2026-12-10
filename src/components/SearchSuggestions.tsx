@@ -1,0 +1,121 @@
+import { AlertCircle, ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
+import type { KnowledgeSearchResult } from '../types/knowledge';
+
+interface SearchSuggestionsProps {
+  query: string;
+  results: KnowledgeSearchResult[];
+  isLoading: boolean;
+  error: string | null;
+  activeIndex: number;
+  onSelect: (result: KnowledgeSearchResult) => void;
+  onRetry: () => void;
+}
+
+export function SearchSuggestions({
+  query,
+  results,
+  isLoading,
+  error,
+  activeIndex,
+  onSelect,
+  onRetry,
+}: SearchSuggestionsProps) {
+  return (
+    <div
+      id="search-suggestions-listbox"
+      role="listbox"
+      aria-label="Search suggestions"
+      className="absolute left-0 right-0 top-full z-30 mt-2 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#15181E] text-left shadow-[0_16px_40px_rgba(0,0,0,0.5)]"
+    >
+      {isLoading && (
+        <div className="flex items-center gap-2.5 px-4 py-3.5 text-xs text-[#9CA3AF]">
+          <Loader2 className="h-4 w-4 animate-spin text-[#38BDF8]" />
+          <span>Searching Wikipedia for “{query.trim()}”…</span>
+        </div>
+      )}
+
+      {!isLoading && error && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3.5 text-xs">
+          <div className="flex items-center gap-2 text-[#F2EFE9]">
+            <AlertCircle className="h-4 w-4 shrink-0 text-amber-400" />
+            <span className="text-[#9CA3AF]">{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-[#1A1E26] px-2.5 py-1 text-xs font-medium text-[#F2EFE9] hover:border-[#38BDF8]/40"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Retry
+          </button>
+        </div>
+      )}
+
+      {!isLoading && !error && results.length === 0 && (
+        <div className="px-4 py-4 text-xs text-[#9CA3AF]">
+          No Wikipedia results found for “{query.trim()}”. Try a different term
+          or browse the curated discoveries below.
+        </div>
+      )}
+
+      {!isLoading && !error && results.length > 0 && (
+        <ul className="divide-y divide-white/[0.05]">
+          {results.map((result, index) => {
+            const isActive = index === activeIndex;
+            return (
+              <li
+                key={result.id}
+                id={`search-suggestion-${index}`}
+                role="option"
+                aria-selected={isActive}
+              >
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onSelect(result)}
+                  className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
+                    isActive
+                      ? 'bg-[#1E232D] text-[#F2EFE9]'
+                      : 'hover:bg-[#1A1E26]'
+                  }`}
+                >
+                  {result.thumbnail ? (
+                    <img
+                      src={result.thumbnail.url}
+                      alt=""
+                      className="h-9 w-9 shrink-0 rounded-lg border border-white/[0.08] object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#1A1E26] text-xs font-medium text-[#6B7280]">
+                      W
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-medium text-[#F2EFE9]">
+                        {result.title}
+                      </span>
+                      {result.isDisambiguation && (
+                        <span className="shrink-0 rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                          Disambiguation
+                        </span>
+                      )}
+                    </div>
+                    {result.description && (
+                      <p className="mt-0.5 truncate text-xs text-[#9CA3AF]">
+                        {result.description}
+                      </p>
+                    )}
+                  </div>
+
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-[#6B7280]" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
