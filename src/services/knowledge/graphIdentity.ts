@@ -59,10 +59,31 @@ export function resolveCanonicalNodeId(params: {
   return params.topicId;
 }
 
+/**
+ * Identity of a single claim irrespective of which pipeline produced it or which alias of the root it was
+ * built under: same direction (source → target), same property, same continuity. Two edges with the same
+ * claim key state the identical fact, so only one needs to be kept.
+ */
+export function buildEdgeClaimKey(edge: {
+  source: string;
+  target: string;
+  propertyId?: string;
+  label: string;
+  continuity?: string;
+}): string {
+  const property = edge.propertyId ?? `label:${edge.label.trim().toLowerCase()}`;
+  const continuity = edge.continuity?.trim().toLowerCase().replace(/\s+/g, '-') ?? '';
+  return `${edge.source}|${property}|${edge.target}|${continuity}`;
+}
+
 export function buildRelationshipEdgeId(params: {
   sourceId: string;
   propertyId: string;
   targetId: string;
+  continuity?: string;
 }): string {
-  return `edge:${params.sourceId}:${params.propertyId}:${params.targetId}`;
+  const continuitySuffix = params.continuity
+    ? `:${params.continuity.trim().toLowerCase().replace(/\s+/g, '-')}`
+    : '';
+  return `edge:${params.sourceId}:${params.propertyId}:${params.targetId}${continuitySuffix}`;
 }

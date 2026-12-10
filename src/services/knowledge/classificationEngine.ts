@@ -3,7 +3,7 @@ import type {
   EntityClassification,
   KnowledgeEntity,
 } from '../../types/knowledge';
-import { wikidataProvider } from './wikidataProvider';
+import { wikidataProvider } from './wikidataProvider.ts';
 
 const DISAMBIGUATION_QIDS = new Set([
   'Q4167410', // Wikimedia disambiguation page
@@ -33,7 +33,8 @@ const FICTIONAL_ENTITY_QIDS = new Set([
 ]);
 
 const MYTHOLOGICAL_QIDS = new Set([
-  'Q22989102', // mythological character
+  'Q34726', // Greek mythology
+  'Q22989102', // Greek deity (type/concept)
   'Q178885', // deity
   'Q22988604', // Greek deity
   'Q11688446', // Roman deity
@@ -41,6 +42,16 @@ const MYTHOLOGICAL_QIDS = new Set([
   'Q24334299', // mythological figure
   'Q2239243', // mythical creature
   'Q113103667', // Olympian god
+  'Q101609', // Twelve Olympians
+  'Q23955658', // mythological place
+]);
+
+const MYTHOLOGICAL_TRADITION_UNIVERSE_QIDS = new Set([
+  'Q34726', // Greek mythology
+]);
+
+const NARRATIVE_UNIVERSE_QIDS = new Set([
+  'Q559618', // fictional universe
 ]);
 
 const FICTIONAL_WORK_QIDS = new Set([
@@ -49,6 +60,8 @@ const FICTIONAL_WORK_QIDS = new Set([
   'Q8274', // manga
   'Q21198342', // manga series
   'Q1107', // anime
+  'Q63952888', // anime television series
+  'Q196600', // media franchise
   'Q5398426', // television series
   'Q11424', // film
   'Q7889', // video game
@@ -96,6 +109,7 @@ export interface ClassificationOutput {
   contentMode: ContentMode;
   classificationLabel: string;
   classificationNote: string;
+  evidence: string[];
 }
 
 const MAX_TRAVERSAL_DEPTH = 2;
@@ -175,18 +189,24 @@ export async function classifyWikidataEntity(
   signal?: AbortSignal
 ): Promise<ClassificationOutput> {
   const directTypes = entity.entityTypeIds;
-  const hasFictionalUniverse = entity.statements.some(
-    (s) => s.propertyId === 'P1080' && s.rank !== 'deprecated'
+  const p1080Targets = entity.statements
+    .filter((s) => s.propertyId === 'P1080' && s.rank !== 'deprecated' && s.objectEntityId)
+    .map((s) => s.objectEntityId as string);
+  const hasFictionalUniverse = p1080Targets.length > 0;
+  const hasMythologicalUniverse = p1080Targets.some((id) =>
+    MYTHOLOGICAL_TRADITION_UNIVERSE_QIDS.has(id)
   );
 
   // Check direct disambiguation first
   if (directTypes.some((id) => DISAMBIGUATION_QIDS.has(id))) {
+    const matched = directTypes.filter((id) => DISAMBIGUATION_QIDS.has(id));
     return {
       classification: 'disambiguation',
       contentMode: 'unknown',
       classificationLabel: 'Disambiguation',
       classificationNote:
         'Wikidata identifies this as a disambiguation page rather than a single entity.',
+      evidence: matched.map((id) => `P31:${id}`),
     };
   }
 
@@ -200,46 +220,86 @@ export async function classifyWikidataEntity(
     signal
   );
 
+  // Check mythology BEFORE modern fictional entities so Greek/traditional myths are never mislabeled
+  const mythMatches = Array.from(allTypes).filter((id) =>
+    MYTHOLOGICAL_QIDS.has(id)
+  );
   if (
-    hasFictionalUniverse ||
-    Array.from(allTypes).some((id) => FICTIONAL_ENTITY_QIDS.has(id))
+    MYTHOLOGICAL_QIDS.has(entity.id) ||
+    hasMythologicalUniverse ||
+    mythMatches.length > 0
   ) {
-    return {
-      classification: 'fictional-entity',
-      contentMode: 'fictional',
-      classificationLabel: 'Fictional Entity',
-      classificationNote:
-        'Classified as a fictional entity via Wikidata instance/subclass or fictional-universe claims.',
-    };
-  }
-
-  if (Array.from(allTypes).some((id) => MYTHOLOGICAL_QIDS.has(id))) {
+    const evidence = [
+      ...(MYTHOLOGICAL_QIDS.has(entity.id) ? [`entity:${entity.id}`] : []),
+      ...(hasMythologicalUniverse ? ['P1080:Q34726'] : []),
+      ...mythMatches.map((id) => `type:${id}`),
+    ];
     return {
       classification: 'mythological',
       contentMode: 'fictional',
       classificationLabel: 'Mythological Entity',
       classificationNote:
-        'Classified as a mythological figure or deity via Wikidata type claims.',
+        'Classified as a mythological tradition, figure, deity, or concept via Wikidata claims (kept distinct from modern fiction).',
+      evidence,
     };
   }
 
-  if (Array.from(allTypes).some((id) => FICTIONAL_WORK_QIDS.has(id))) {
+  const universeMatches = Array.from(allTypes).filter((id) =>
+    NARRATIVE_UNIVERSE_QIDS.has(id)
+  );
+  if (universeMatches.length > 0) {
+    return {
+      classification: 'fictional-entity',
+      contentMode: 'fictional',
+      classificationLabel: 'Narrative Universe',
+      classificationNote:
+        'Classified as a fictional narrative universe via Wikidata type claims.',
+      evidence: universeMatches.map((id) => `type:${id}`),
+    };
+  }
+
+  const workMatches = Array.from(allTypes).filter((id) =>
+    FICTIONAL_WORK_QIDS.has(id)
+  );
+  if (workMatches.length > 0 && !hasFictionalUniverse) {
     return {
       classification: 'fictional-work',
       contentMode: 'real-world',
       classificationLabel: 'Creative / Fictional Work',
       classificationNote:
         'Classified as a real-world creative or literary work (distinguished from fictional characters inside it).',
+      evidence: workMatches.map((id) => `type:${id}`),
     };
   }
 
-  if (Array.from(allTypes).some((id) => REAL_WORLD_QIDS.has(id))) {
+  const fictionalMatches = Array.from(allTypes).filter((id) =>
+    FICTIONAL_ENTITY_QIDS.has(id)
+  );
+  if (hasFictionalUniverse || fictionalMatches.length > 0) {
+    return {
+      classification: 'fictional-entity',
+      contentMode: 'fictional',
+      classificationLabel: 'Fictional Entity',
+      classificationNote:
+        'Classified as a fictional entity via Wikidata instance/subclass or fictional-universe claims.',
+      evidence: [
+        ...p1080Targets.map((id) => `P1080:${id}`),
+        ...fictionalMatches.map((id) => `type:${id}`),
+      ],
+    };
+  }
+
+  const realWorldMatches = Array.from(allTypes).filter((id) =>
+    REAL_WORLD_QIDS.has(id)
+  );
+  if (realWorldMatches.length > 0) {
     return {
       classification: 'real-world',
       contentMode: 'real-world',
       classificationLabel: 'Real-World Entity',
       classificationNote:
         'Classified as a real-world entity via Wikidata instance/subclass claims.',
+      evidence: realWorldMatches.map((id) => `type:${id}`),
     };
   }
 
@@ -249,5 +309,6 @@ export async function classifyWikidataEntity(
     classificationLabel: 'Unconfirmed',
     classificationNote:
       'Wikidata types did not match a definitive category; treated conservatively as unconfirmed.',
+    evidence: [],
   };
 }

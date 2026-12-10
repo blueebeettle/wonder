@@ -39,6 +39,7 @@ export interface LoreLicenseMetadata {
 
 export interface LoreSpoilerMetadata {
   status: SpoilerStatus;
+  /** Required (and shown as the review note) when `status` is `reviewed-safe`. */
   scopeNote?: string;
 }
 

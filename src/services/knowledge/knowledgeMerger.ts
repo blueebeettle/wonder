@@ -18,66 +18,91 @@ import {
 import { buildRelationshipEdgeId } from './graphIdentity.ts';
 import type { LoreResolvedBundle } from './localLoreProvider.ts';
 
-function extractYearsOrNumbers(text: string): string[] {
-  return text.match(/\b\d{3,4}\b/g) ?? [];
+/**
+ * Different prose descriptions may be complementary rather than contradictory;
+ * preserve separate sourced statements instead of guessing conflicts from heuristics.
+ */
+export function areDescriptionsConflicting(
+  _localDesc: string,
+  _remoteDesc: string
+): boolean {
+  return false;
 }
 
-function extractSignificantTokens(text: string): Set<string> {
-  const stopWords = new Set([
-    'about', 'after', 'being', 'between', 'character', 'created', 'fictional',
-    'from', 'into', 'known', 'made', 'more', 'other', 'series', 'story',
-    'that', 'their', 'there', 'these', 'this', 'through', 'under', 'where',
-    'which', 'while', 'with', 'world', 'work',
-  ]);
-  const tokens = text
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 4 && !stopWords.has(w));
-  return new Set(tokens);
+const SINGLE_VALUE_CONFLICT_PROPS = new Set([
+  'P569', // date of birth
+  'P570', // date of death
+  'P571', // inception
+  'P576', // dissolved, abolished or demolished date
+]);
+
+export function detectStructuredClaimConflicts(params: {
+  localClaims: Array<{
+    propertyId: string;
+    value: string;
+    continuity?: string;
+    qualifierKey?: string;
+    rank?: 'preferred' | 'normal' | 'deprecated';
+    source: string;
+  }>;
+  remoteClaims: Array<{
+    propertyId: string;
+    value: string;
+    continuity?: string;
+    qualifierKey?: string;
+    rank?: 'preferred' | 'normal' | 'deprecated';
+    source: string;
+  }>;
+}): KnowledgeConflict[] {
+  const conflicts: KnowledgeConflict[] = [];
+
+  for (const local of params.localClaims) {
+    if (local.rank === 'deprecated') continue;
+    for (const remote of params.remoteClaims) {
+      if (remote.rank === 'deprecated') continue;
+      if (local.propertyId !== remote.propertyId) continue;
+
+      // Claims in explicitly different continuities do not contradict each other
+      const sameContinuity =
+        !local.continuity ||
+        !remote.continuity ||
+        local.continuity.toLowerCase() === remote.continuity.toLowerCase();
+      const sameQualifier =
+        (local.qualifierKey ?? '') === (remote.qualifierKey ?? '');
+
+      if (!sameContinuity || !sameQualifier) continue;
+      if (
+        !SINGLE_VALUE_CONFLICT_PROPS.has(local.propertyId) &&
+        local.propertyId !== 'canonStatus'
+      ) {
+        continue;
+      }
+
+      if (local.value.trim().toLowerCase() !== remote.value.trim().toLowerCase()) {
+        conflicts.push({
+          field:
+            local.propertyId === 'canonStatus'
+              ? 'Continuity / Canon Status'
+              : `Structured Claim (${local.propertyId})`,
+          localClaim: local.value,
+          remoteClaim: remote.value,
+          localSource: local.source,
+          remoteSource: remote.source,
+        });
+      }
+    }
+  }
+
+  return conflicts;
 }
 
 /**
- * Distinguishes complementary descriptions (e.g. short Wikidata gloss vs fuller
- * narrative summary) from genuine factual contradictions.
+ * A maintainer review outranks silence (`unknown` from a source that never assessed spoilers), but never
+ * outranks a spoiler flag from any source — the stricter flag always wins and is never downgraded.
  */
-export function areDescriptionsConflicting(
-  localDesc: string,
-  remoteDesc: string
-): boolean {
-  const a = localDesc.trim().toLowerCase();
-  const b = remoteDesc.trim().toLowerCase();
-  if (!a || !b || a === b) return false;
-  if (a.includes(b) || b.includes(a)) return false;
-
-  // Conflicting years/numbers (e.g. "serialized since 1997" vs "serialized since 1999")
-  const numsA = extractYearsOrNumbers(a);
-  const numsB = extractYearsOrNumbers(b);
-  if (
-    numsA.length > 0 &&
-    numsB.length > 0 &&
-    !numsA.some((n) => numsB.includes(n))
-  ) {
-    return true;
-  }
-
-  // If one is a brief Wikidata gloss (< 65 chars) and shares significant context, treat as complementary
-  const tokensA = extractSignificantTokens(a);
-  const tokensB = extractSignificantTokens(b);
-  let overlap = 0;
-  for (const t of tokensA) {
-    if (tokensB.has(t)) overlap += 1;
-  }
-
-  if (overlap > 0 || Math.min(a.length, b.length) < 65) {
-    return false;
-  }
-
-  return tokensA.size >= 3 && tokensB.size >= 3 && overlap === 0;
-}
-
 const SPOILER_SEVERITY: Record<SpoilerStatus, number> = {
-  unknown: 1,
+  unknown: 0,
+  'reviewed-safe': 1,
   'contains-spoilers': 2,
   'explicitly-marked': 3,
 };
@@ -91,6 +116,47 @@ export function mergeSpoilerStatus(
   return SPOILER_SEVERITY[statusA] >= SPOILER_SEVERITY[statusB]
     ? statusA
     : statusB;
+}
+
+/**
+ * Call before overwriting a node's `summary` with live Wikipedia/Wikidata text: returns the wording that
+ * was spoiler-reviewed, so replacing the summary never loses the only text Cautious mode may show.
+ */
+export function preserveReviewedSummary(
+  node: Pick<GraphConceptNode, 'spoilerStatus' | 'summary' | 'reviewedSummary'>
+): string | undefined {
+  return (
+    node.reviewedSummary ??
+    (node.spoilerStatus === 'reviewed-safe' ? node.summary : undefined)
+  );
+}
+
+/**
+ * When a lore entity resolves onto a node that already exists (typically a Wikidata-derived node with an
+ * `unknown` spoiler status), the lore pack's spoiler review must still apply to it. Only spoiler/review
+ * fields are merged: the stricter flag always wins, and a maintainer review outranks silence.
+ */
+export function mergeLoreSpoilerReviewIntoNode(
+  existing: GraphConceptNode,
+  lore: Pick<
+    GraphConceptNode,
+    'spoilerStatus' | 'reviewedSummary' | 'spoilerReviewNote'
+  >
+): GraphConceptNode {
+  const status = mergeSpoilerStatus(existing.spoilerStatus, lore.spoilerStatus);
+  if (status === existing.spoilerStatus && !lore.reviewedSummary) return existing;
+  return {
+    ...existing,
+    spoilerStatus: status,
+    reviewedSummary:
+      status === 'reviewed-safe'
+        ? (existing.reviewedSummary ?? lore.reviewedSummary)
+        : existing.reviewedSummary,
+    spoilerReviewNote:
+      status === 'reviewed-safe'
+        ? (existing.spoilerReviewNote ?? lore.spoilerReviewNote)
+        : existing.spoilerReviewNote,
+  };
 }
 
 export interface MergedKnowledgeContext {
@@ -130,38 +196,35 @@ export function mergeLoreAndWikimediaKnowledge(params: {
   const wikiSource = wikiTopic?.sources.find((s) => s.provider === 'wikipedia');
   const wikidataSource = wikidataEnrichment?.entity.source;
 
-  // Detect genuine conflicting claims without flagging complementary descriptions
-  if (
-    loreBundle &&
-    wikidataEnrichment?.entity.description &&
-    areDescriptionsConflicting(
-      loreBundle.entity.description,
-      wikidataEnrichment.entity.description
-    )
-  ) {
-    conflicts.push({
-      field: 'Summary / Description',
-      localClaim: loreBundle.entity.description,
-      remoteClaim: wikidataEnrichment.entity.description,
-      localSource: loreBundle.pack.metadata.title,
-      remoteSource: 'Wikidata (CC0 1.0)',
-    });
-  }
-
+  // Only report factual conflicts when comparable structured claims disagree within the same context
   if (
     loreBundle &&
     wikidataEnrichment?.fictionalMeta &&
     loreBundle.entity.canonStatus !== 'unknown' &&
+    loreBundle.entity.canonStatus !== 'not-applicable' &&
     wikidataEnrichment.fictionalMeta.canonStatus !== 'unknown' &&
-    loreBundle.entity.canonStatus !== wikidataEnrichment.fictionalMeta.canonStatus
+    wikidataEnrichment.fictionalMeta.canonStatus !== 'not-applicable'
   ) {
-    conflicts.push({
-      field: 'Continuity / Canon Status',
-      localClaim: loreBundle.entity.canonStatus,
-      remoteClaim: wikidataEnrichment.fictionalMeta.canonStatus,
-      localSource: loreBundle.pack.metadata.title,
-      remoteSource: 'Wikidata (CC0 1.0)',
-    });
+    conflicts.push(
+      ...detectStructuredClaimConflicts({
+        localClaims: [
+          {
+            propertyId: 'canonStatus',
+            value: loreBundle.entity.canonStatus,
+            continuity: loreBundle.entity.continuity,
+            source: loreBundle.pack.metadata.title,
+          },
+        ],
+        remoteClaims: [
+          {
+            propertyId: 'canonStatus',
+            value: wikidataEnrichment.fictionalMeta.canonStatus,
+            continuity: wikidataEnrichment.fictionalMeta.adaptationContext,
+            source: 'Wikidata (CC0 1.0)',
+          },
+        ],
+      })
+    );
   }
 
   const centralNode: GraphConceptNode = {
@@ -208,6 +271,13 @@ export function mergeLoreAndWikimediaKnowledge(params: {
       loreBundle?.entity.spoilerMetadata.status,
       wikidataEnrichment?.fictionalMeta?.spoilerStatus
     ),
+    ...(loreBundle?.entity.spoilerMetadata.status === 'reviewed-safe'
+      ? {
+          // The live Wikipedia summary above was not reviewed; the Wonder-authored description was.
+          reviewedSummary: loreBundle.entity.description,
+          spoilerReviewNote: loreBundle.entity.spoilerMetadata.scopeNote,
+        }
+      : {}),
     isCentral: true,
   };
 
@@ -248,6 +318,12 @@ export function mergeLoreAndWikimediaKnowledge(params: {
           source: item.relationship.provenance,
           loreSource: item.relationship.provenance,
           spoilerStatus: item.targetEntity.spoilerMetadata.status,
+          ...(item.targetEntity.spoilerMetadata.status === 'reviewed-safe'
+            ? {
+                reviewedSummary: item.targetEntity.description,
+                spoilerReviewNote: item.targetEntity.spoilerMetadata.scopeNote,
+              }
+            : {}),
         };
         currentNodes = [...currentNodes, targetNode];
         existingIds.add(targetId);
@@ -257,6 +333,7 @@ export function mergeLoreAndWikimediaKnowledge(params: {
         sourceId: centralId,
         propertyId: item.relationship.propertyId,
         targetId,
+        continuity: item.continuity,
       });
 
       if (!currentEdges.some((e) => e.id === edgeId)) {

@@ -1,4 +1,11 @@
-import { AlertCircle, ArrowUpRight, Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Loader2,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
 import {
   DEFAULT_SPOILER_POLICY,
   shouldHideSpoiler,
@@ -81,12 +88,20 @@ export function SearchSuggestions({
               isProtected &&
               (result.spoilerStatus === 'contains-spoilers' ||
                 result.spoilerStatus === 'explicitly-marked');
+            const isReviewedSafe =
+              isFictionalContext && result.spoilerStatus === 'reviewed-safe';
+            // Cautious mode only trusts reviewed text: an image attached to a reviewed entry was not reviewed.
+            const showThumbnail =
+              Boolean(result.thumbnail) &&
+              !(isReviewedSafe && spoilerPolicy === 'cautious');
             const displayTitle = hideTitle ? 'Spoiler hidden' : result.title;
             const accessibleLabel = hideTitle
               ? 'Protected spoiler topic'
               : isProtected
                 ? `${result.title} — preview hidden by ${spoilerPolicy} spoiler policy`
-                : result.title;
+                : isReviewedSafe
+                  ? `${result.title} — reviewed spoiler-safe`
+                  : result.title;
             return (
               <li
                 key={result.id}
@@ -113,7 +128,7 @@ export function SearchSuggestions({
                     >
                       <ShieldAlert className="h-4 w-4" />
                     </div>
-                  ) : result.thumbnail ? (
+                  ) : showThumbnail && result.thumbnail ? (
                     <img
                       src={result.thumbnail.url}
                       alt=""
@@ -142,6 +157,15 @@ export function SearchSuggestions({
                       {result.provider === 'lore-pack' && (
                         <span className="shrink-0 rounded-full border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-0.5 text-[10px] font-medium text-[#7DD3FC]">
                           Lore Pack
+                        </span>
+                      )}
+                      {isReviewedSafe && (
+                        <span
+                          title="Reviewed spoiler-safe"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300"
+                        >
+                          <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                          Reviewed safe
                         </span>
                       )}
                       {result.isDisambiguation && !hideTitle && (

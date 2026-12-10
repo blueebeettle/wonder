@@ -35,6 +35,16 @@ import {
   layoutGraphWithElk,
 } from '../../utils/elkLayout';
 import { placeIncrementalNodes } from '../../utils/incrementalLayout';
+import {
+  buildEdgeAccessibleLabels,
+  buildNodeAccessibleLabel,
+} from '../../utils/graphAccessibility';
+import {
+  initialZoomBand,
+  nextZoomBand,
+  type ZoomBand,
+} from '../../utils/zoomLabelPolicy';
+import { GraphViewContext } from './graphViewContext';
 import { TopicGraphEdge } from './TopicGraphEdge';
 import { TopicGraphNode } from './TopicGraphNode';
 
@@ -70,6 +80,8 @@ interface KnowledgeGraphCanvasProps {
   hiddenSpoilerNodeIds?: Set<string>;
   hiddenSpoilerEdgeIds?: Set<string>;
   allowDynamicExpansion?: boolean;
+  /** Show reviewed-spoiler-safe markers (fictional/mythological context only). */
+  showSpoilerStatus?: boolean;
   onSelectNode: (nodeId: string) => void;
   onSelectEdge?: (edgeId: string | null) => void;
   onExpandNode: (nodeId: string) => void;
@@ -87,6 +99,7 @@ function toFlowNodes(
   newlyAddedIds: Set<string>,
   visibleNodeIds: Set<string> | undefined,
   hiddenSpoilerNodeIds: Set<string> | undefined,
+  showSpoilerStatus: boolean,
   onExpandNode: (nodeId: string) => void,
   existingPositions?: Map<string, { x: number; y: number }>
 ): Node<TopicNodeData>[] {
@@ -96,16 +109,17 @@ function toFlowNodes(
     const isHighlighted = !isSelected && highlightedNodeIds.has(concept.id);
     const isDimmed = hasSelection && !isSelected && !isHighlighted;
     const hasStaticExpansion = Boolean(dataset.expansions[concept.id]);
-    const canExpand =
-      !concept.isCentral && (hasStaticExpansion || allowDynamicExpansion);
+    const canExpand = hasStaticExpansion || allowDynamicExpansion;
     const isExpanded = expandedNodeIds.has(concept.id);
     const expansionStatus: NodeExpansionStatus =
       nodeExpansionStatusMap?.[concept.id] ??
       (isExpanded ? 'expanded' : 'unexpanded');
+    const isSpoilerHidden = hiddenSpoilerNodeIds?.has(concept.id) ?? false;
 
     return {
       id: concept.id,
       type: 'topicNode',
+      ariaLabel: buildNodeAccessibleLabel(concept, isSpoilerHidden),
       hidden: visibleNodeIds ? !visibleNodeIds.has(concept.id) : false,
       position: existingPositions?.get(concept.id) ?? { x: 0, y: 0 },
       data: {
@@ -123,7 +137,9 @@ function toFlowNodes(
         isExpanded,
         expansionStatus,
         isNewlyAdded: newlyAddedIds.has(concept.id),
-        isSpoilerHidden: hiddenSpoilerNodeIds?.has(concept.id) ?? false,
+        isSpoilerHidden,
+        isReviewedSafe:
+          showSpoilerStatus && concept.spoilerStatus === 'reviewed-safe',
         onExpand: onExpandNode,
       },
     };
@@ -132,6 +148,8 @@ function toFlowNodes(
 
 function toFlowEdges(
   relationshipEdges: GraphRelationshipEdge[],
+  conceptNodes: GraphConceptNode[],
+  hiddenSpoilerNodeIds: Set<string> | undefined,
   selectedNodeId: string,
   selectedEdgeId: string | null,
   visibleEdgeIds: Set<string> | undefined,
@@ -139,6 +157,7 @@ function toFlowEdges(
   onSelectEdge?: (edgeId: string | null) => void
 ): Edge<RelationshipEdgeData>[] {
   const hasNodeSelection = selectedNodeId.length > 0;
+  const nodeById = new Map(conceptNodes.map((n) => [n.id, n]));
 
   // Group edges by unordered node pair to compute parallel offsets
   const pairGroups = new Map<string, GraphRelationshipEdge[]>();
@@ -170,19 +189,33 @@ function toFlowEdges(
     const isDimmed =
       (hasNodeSelection || Boolean(selectedEdgeId)) && !isHighlighted;
 
+    const isSpoilerHidden =
+      (hiddenSpoilerEdgeIds?.has(edge.id) ?? false) ||
+      (hiddenSpoilerNodeIds?.has(edge.source) ?? false) ||
+      (hiddenSpoilerNodeIds?.has(edge.target) ?? false);
+    const accessible = buildEdgeAccessibleLabels({
+      edge,
+      sourceTitle: nodeById.get(edge.source)?.title,
+      targetTitle: nodeById.get(edge.target)?.title,
+      isSpoilerHidden,
+    });
+
     return {
       id: edge.id,
       source: edge.source,
       target: edge.target,
       type: 'relationshipEdge',
       hidden: visibleEdgeIds ? !visibleEdgeIds.has(edge.id) : false,
+      ariaLabel: accessible.description,
       data: {
         label: edge.label,
         propertyId: edge.propertyId,
         isSelected,
         isHighlighted,
         isDimmed,
-        isSpoilerHidden: hiddenSpoilerEdgeIds?.has(edge.id) ?? false,
+        isSpoilerHidden,
+        evidenceCount: edge.groupedEdges?.length ?? 1,
+        accessibleLabel: accessible.inspect,
         parallelIndex,
         parallelCount,
         isParallelReversed,
@@ -206,6 +239,7 @@ function KnowledgeGraphCanvasInner({
   hiddenSpoilerNodeIds,
   hiddenSpoilerEdgeIds,
   allowDynamicExpansion = false,
+  showSpoilerStatus = false,
   onSelectNode,
   onSelectEdge,
   onExpandNode,
@@ -218,6 +252,11 @@ function KnowledgeGraphCanvasInner({
     Edge<RelationshipEdgeData>
   >([]);
   const [zoomPercent, setZoomPercent] = useState(100);
+  // Semantic zoom: the band (with hysteresis) decides which relationship labels are drawn. It only changes
+  // when a threshold is crossed, so panning/zooming within a band never re-renders the edges.
+  const [zoomBand, setZoomBand] = useState<ZoomBand>('high');
+  const zoomBandRef = useRef<ZoomBand>('high');
+  const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [offscreenBranchNodeIds, setOffscreenBranchNodeIds] = useState<
     string[]
@@ -289,10 +328,13 @@ function KnowledgeGraphCanvasInner({
         newlyAddedIdsRef.current,
         visibleNodeIds,
         hiddenSpoilerNodeIds,
+        showSpoilerStatus,
         onExpandNode
       );
       const initialFlowEdges = toFlowEdges(
         relationshipEdges,
+        conceptNodes,
+        hiddenSpoilerNodeIds,
         effectiveSelectedNode,
         selectedEdgeId,
         visibleEdgeIds,
@@ -364,11 +406,14 @@ function KnowledgeGraphCanvasInner({
       newlyAddedIdsRef.current,
       visibleNodeIds,
       hiddenSpoilerNodeIds,
+      showSpoilerStatus,
       onExpandNode,
       combinedPositions
     );
     const updatedEdges = toFlowEdges(
       relationshipEdges,
+      conceptNodes,
+      hiddenSpoilerNodeIds,
       effectiveSelectedNode,
       selectedEdgeId,
       visibleEdgeIds,
@@ -418,6 +463,7 @@ function KnowledgeGraphCanvasInner({
     visibleEdgeIds,
     hiddenSpoilerNodeIds,
     hiddenSpoilerEdgeIds,
+    showSpoilerStatus,
     onExpandNode,
     onSelectEdge,
     setNodes,
@@ -454,6 +500,7 @@ function KnowledgeGraphCanvasInner({
         newlyAddedIdsRef.current,
         visibleNodeIds,
         hiddenSpoilerNodeIds,
+        showSpoilerStatus,
         onExpandNode,
         positions
       );
@@ -461,6 +508,8 @@ function KnowledgeGraphCanvasInner({
     setEdges(
       toFlowEdges(
         relationshipEdges,
+        conceptNodes,
+        hiddenSpoilerNodeIds,
         effectiveSelectedNode,
         selectedEdgeId,
         visibleEdgeIds,
@@ -478,6 +527,7 @@ function KnowledgeGraphCanvasInner({
     visibleEdgeIds,
     hiddenSpoilerNodeIds,
     hiddenSpoilerEdgeIds,
+    showSpoilerStatus,
     allowDynamicExpansion,
     conceptNodes,
     relationshipEdges,
@@ -487,6 +537,25 @@ function KnowledgeGraphCanvasInner({
     setNodes,
     setEdges,
   ]);
+
+  const updateZoomBand = useCallback((zoom: number) => {
+    const next = nextZoomBand(zoomBandRef.current, zoom);
+    if (next !== zoomBandRef.current) {
+      zoomBandRef.current = next;
+      setZoomBand(next);
+    }
+  }, []);
+
+  const handleInit = useCallback(() => {
+    const initial = initialZoomBand(getViewport().zoom);
+    zoomBandRef.current = initial;
+    setZoomBand(initial);
+  }, [getViewport]);
+
+  const graphViewState = useMemo(
+    () => ({ zoomBand, hoveredEdgeId }),
+    [zoomBand, hoveredEdgeId]
+  );
 
   const handleNodeClick = useCallback(
     (_event: React.MouseEvent, node: Node<TopicNodeData>) => {
@@ -587,6 +656,7 @@ function KnowledgeGraphCanvasInner({
 
   return (
     <div ref={containerRef} className="relative h-full w-full bg-[#0F1115]">
+      <GraphViewContext.Provider value={graphViewState}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -598,9 +668,14 @@ function KnowledgeGraphCanvasInner({
         onNodeDoubleClick={handleNodeDoubleClick}
         onEdgeClick={handleEdgeClick}
         onPaneClick={handlePaneClick}
-        onMoveEnd={(_evt, viewport) =>
-          setZoomPercent(Math.round(viewport.zoom * 100))
-        }
+        onInit={handleInit}
+        onMove={(_evt, viewport) => updateZoomBand(viewport.zoom)}
+        onMoveEnd={(_evt, viewport) => {
+          updateZoomBand(viewport.zoom);
+          setZoomPercent(Math.round(viewport.zoom * 100));
+        }}
+        onEdgeMouseEnter={(_evt, edge) => setHoveredEdgeId(edge.id)}
+        onEdgeMouseLeave={() => setHoveredEdgeId(null)}
         minZoom={0.35}
         maxZoom={1.75}
         proOptions={{ hideAttribution: true }}
@@ -614,6 +689,7 @@ function KnowledgeGraphCanvasInner({
           color="rgba(255, 255, 255, 0.08)"
         />
       </ReactFlow>
+      </GraphViewContext.Provider>
 
       {/* Off-screen branch notice */}
       {offscreenBranchNodeIds.length > 0 && (

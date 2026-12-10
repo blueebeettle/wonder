@@ -20,6 +20,7 @@ import {
 } from '../components/graph/TopicInfoPanel';
 import { getGraphDatasetForTopic } from '../data/graphs';
 import { SAMPLE_TOPICS } from '../data/topics';
+import { TopicLookupRecovery } from '../components/TopicLookupRecovery';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import {
   applyAsyncExpansionResult,
@@ -28,11 +29,14 @@ import {
 } from '../services/knowledge/exploreEngine';
 import { DEFAULT_GRAPH_LIMITS } from '../services/knowledge/graphAdapter';
 import {
+  buildConnectedEntries,
   CATEGORY_FILTER_LABELS,
   filterGraphByPerspectiveAndCategory,
   getAvailableCategoryFilters,
   type GraphCategoryFilter,
 } from '../services/knowledge/graphFilters';
+import { preserveReviewedSummary } from '../services/knowledge/knowledgeMerger';
+import { groupEquivalentRelationships } from '../services/knowledge/relationshipGrouping';
 import { getVerifiedWikidataId } from '../services/knowledge/graphIdentity';
 import { KnowledgeProviderError } from '../services/knowledge/KnowledgeProvider';
 import {
@@ -40,10 +44,16 @@ import {
   type LoreResolvedBundle,
 } from '../services/knowledge/localLoreProvider';
 import {
+  computeHiddenSpoilerIds,
   DEFAULT_SPOILER_POLICY,
-  shouldHideSpoiler,
   SPOILER_POLICY_OPTIONS,
 } from '../services/knowledge/spoilerPolicy';
+import {
+  classifyLookupError,
+  findCuratedAlternatives,
+  lookupTopicWithRecovery,
+  type TopicLookupFailure,
+} from '../services/knowledge/topicLookup';
 import { resolveNodeIdentityAndDetails } from '../services/knowledge/topicResolver';
 import { enrichTopicWithWikidata } from '../services/knowledge/wikidataEnrichment';
 import { wikipediaProvider } from '../services/knowledge/wikipediaProvider';
@@ -246,6 +256,7 @@ function ExploreWorkspace({
             return {
               ...n,
               wikidataId: resolved.wikidataId ?? n.wikidataId,
+              reviewedSummary: preserveReviewedSummary(n),
               summary: resolved.wikiTopic?.summary ?? n.summary,
               summarySource: wikipediaSource ?? n.summarySource,
               entitySource: resolved.wikidataUrl
@@ -434,6 +445,7 @@ function ExploreWorkspace({
             n.id === nodeId
               ? {
                   ...n,
+                  reviewedSummary: preserveReviewedSummary(n),
                   summary: resolvedWikiTopic?.summary ?? n.summary,
                   summarySource: wikiSource ?? n.summarySource,
                   wikidataId: resolvedWikiTopic?.wikidataId ?? n.wikidataId,
@@ -504,61 +516,12 @@ function ExploreWorkspace({
     [conceptNodes, selectedNodeId, dataset.initialNodes]
   );
 
-  const selectedEdge = useMemo(
-    () =>
-      selectedEdgeId
-        ? relationshipEdges.find((e) => e.id === selectedEdgeId) ?? null
-        : null,
-    [selectedEdgeId, relationshipEdges]
+  // Presentation layer: identical/equivalent claims (e.g. "created by" + "author" + "author") become one
+  // visual relationship that keeps every original claim as evidence. Stored edges are never modified.
+  const displayEdges = useMemo(
+    () => groupEquivalentRelationships(relationshipEdges),
+    [relationshipEdges]
   );
-
-  const edgeSourceNode = useMemo(
-    () =>
-      selectedEdge
-        ? conceptNodes.find((n) => n.id === selectedEdge.source) ?? null
-        : null,
-    [selectedEdge, conceptNodes]
-  );
-
-  const edgeTargetNode = useMemo(
-    () =>
-      selectedEdge
-        ? conceptNodes.find((n) => n.id === selectedEdge.target) ?? null
-        : null,
-    [selectedEdge, conceptNodes]
-  );
-
-  const connectedEntries = useMemo(() => {
-    const nodeMap = new Map(conceptNodes.map((n) => [n.id, n]));
-    const entries: {
-      node: GraphConceptNode;
-      relation: string;
-      edgeId: string;
-    }[] = [];
-
-    for (const edge of relationshipEdges) {
-      if (edge.source === selectedNode.id) {
-        const target = nodeMap.get(edge.target);
-        if (target) {
-          entries.push({
-            node: target,
-            relation: edge.label,
-            edgeId: edge.id,
-          });
-        }
-      } else if (edge.target === selectedNode.id) {
-        const source = nodeMap.get(edge.source);
-        if (source) {
-          entries.push({
-            node: source,
-            relation: edge.label,
-            edgeId: edge.id,
-          });
-        }
-      }
-    }
-    return entries;
-  }, [conceptNodes, relationshipEdges, selectedNode.id]);
 
   const showPerspectiveSelector = useMemo(() => {
     const cls = wikidataState.data?.classification;
@@ -584,7 +547,7 @@ function ExploreWorkspace({
     () =>
       filterGraphByPerspectiveAndCategory({
         nodes: conceptNodes,
-        edges: relationshipEdges,
+        edges: displayEdges,
         rootTopicId: dataset.rootTopicId,
         perspective: showPerspectiveSelector ? perspective : 'all',
         categoryFilter: showPerspectiveSelector ? categoryFilter : 'all',
@@ -592,7 +555,7 @@ function ExploreWorkspace({
       }),
     [
       conceptNodes,
-      relationshipEdges,
+      displayEdges,
       dataset.rootTopicId,
       showPerspectiveSelector,
       perspective,
@@ -625,52 +588,26 @@ function ExploreWorkspace({
     wikidataState.data?.classification === 'mythological' ||
     dataset.initialNodes[0]?.classification === 'mythological';
 
-  const hiddenSpoilerNodeIds = useMemo(() => {
-    const set = new Set<string>();
-    if (!showPerspectiveSelector) return set;
-    for (const node of conceptNodes) {
-      const hide = shouldHideSpoiler({
-        spoilerStatus: node.spoilerStatus,
-        policy: spoilerPolicy,
-        isMythological: isMythologyContext,
-        isIndividuallyRevealed: revealedSpoilerIds.has(node.id),
-        isFictionalContext: showPerspectiveSelector,
-      });
-      if (hide) set.add(node.id);
-    }
-    return set;
-  }, [
-    showPerspectiveSelector,
-    conceptNodes,
-    spoilerPolicy,
-    isMythologyContext,
-    revealedSpoilerIds,
-  ]);
-
-  const hiddenSpoilerEdgeIds = useMemo(() => {
-    const set = new Set<string>();
-    if (!showPerspectiveSelector) return set;
-    for (const edge of relationshipEdges) {
-      const hide =
-        hiddenSpoilerNodeIds.has(edge.target) ||
-        shouldHideSpoiler({
-          spoilerStatus: edge.spoilerStatus,
+  const { hiddenNodeIds: hiddenSpoilerNodeIds, hiddenEdgeIds: hiddenSpoilerEdgeIds } =
+    useMemo(
+      () =>
+        computeHiddenSpoilerIds({
+          nodes: conceptNodes,
+          edges: displayEdges,
           policy: spoilerPolicy,
           isMythological: isMythologyContext,
-          isIndividuallyRevealed: revealedSpoilerIds.has(edge.id),
+          revealedIds: revealedSpoilerIds,
           isFictionalContext: showPerspectiveSelector,
-        });
-      if (hide) set.add(edge.id);
-    }
-    return set;
-  }, [
-    showPerspectiveSelector,
-    relationshipEdges,
-    hiddenSpoilerNodeIds,
-    spoilerPolicy,
-    isMythologyContext,
-    revealedSpoilerIds,
-  ]);
+        }),
+      [
+        conceptNodes,
+        displayEdges,
+        spoilerPolicy,
+        isMythologyContext,
+        revealedSpoilerIds,
+        showPerspectiveSelector,
+      ]
+    );
 
   const handleRevealSpoiler = useCallback((itemId: string) => {
     setRevealedSpoilerIds((prev) => {
@@ -679,6 +616,37 @@ function ExploreWorkspace({
       return next;
     });
   }, []);
+
+  // Inspection and the connected-topics list read the SAME filtered view as the canvas, so a relationship
+  // hidden by the perspective/category filter can never be selected or listed.
+  const selectedEdge = useMemo(
+    () =>
+      selectedEdgeId
+        ? visibleEdges.find((e) => e.id === selectedEdgeId) ?? null
+        : null,
+    [selectedEdgeId, visibleEdges]
+  );
+
+  const edgeSourceNode = useMemo(
+    () =>
+      selectedEdge
+        ? visibleNodes.find((n) => n.id === selectedEdge.source) ?? null
+        : null,
+    [selectedEdge, visibleNodes]
+  );
+
+  const edgeTargetNode = useMemo(
+    () =>
+      selectedEdge
+        ? visibleNodes.find((n) => n.id === selectedEdge.target) ?? null
+        : null,
+    [selectedEdge, visibleNodes]
+  );
+
+  const connectedEntries = useMemo(
+    () => buildConnectedEntries(selectedNode.id, visibleNodes, visibleEdges),
+    [selectedNode.id, visibleNodes, visibleEdges]
+  );
 
   const rootNode = conceptNodes[0] ?? dataset.initialNodes[0];
   const universeName =
@@ -717,15 +685,14 @@ function ExploreWorkspace({
     conceptNodes.length >= DEFAULT_GRAPH_LIMITS.softWarningNodes;
 
   const selectedCanExpand =
-    !selectedNode.isCentral &&
-    (Boolean(dataset.expansions[selectedNode.id]) || allowDynamicExpansion);
+    Boolean(dataset.expansions[selectedNode.id]) || allowDynamicExpansion;
 
   const selectedExpansionStatus: NodeExpansionStatus =
     nodeExpansionStatusMap[selectedNode.id] ??
     (expandedNodeIds.includes(selectedNode.id) ? 'expanded' : 'unexpanded');
 
   return (
-    <div className="flex h-full min-h-[calc(100vh-3.5rem)] flex-col md:min-h-screen">
+    <div className="flex h-full min-h-[calc(100vh-3.5rem)] min-w-0 max-w-full flex-col overflow-x-hidden md:min-h-screen">
       {/* Top workspace bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] bg-[#12151B] px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
@@ -780,8 +747,8 @@ function ExploreWorkspace({
       </div>
 
       {/* Topic switcher safe bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#101318] px-4 py-2 sm:px-6">
-        <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#101318] px-4 py-2 sm:px-6">
+        <div className="flex min-w-0 max-w-full items-center gap-1.5 overflow-x-auto py-0.5">
           {SAMPLE_TOPICS.map((t) => (
             <button
               key={t.id}
@@ -924,7 +891,7 @@ function ExploreWorkspace({
               <div
                 role="group"
                 aria-label="Category filter"
-                className="flex items-center gap-1 overflow-x-auto"
+                className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto"
               >
                 {availableCategories.map((cat) => (
                   <button
@@ -1039,7 +1006,7 @@ function ExploreWorkspace({
           <KnowledgeGraphCanvas
             dataset={dataset}
             conceptNodes={conceptNodes}
-            relationshipEdges={relationshipEdges}
+            relationshipEdges={displayEdges}
             selectedNodeId={selectedNodeId}
             selectedEdgeId={selectedEdgeId}
             expandedNodeIds={expandedNodeIds}
@@ -1050,6 +1017,7 @@ function ExploreWorkspace({
             hiddenSpoilerNodeIds={hiddenSpoilerNodeIds}
             hiddenSpoilerEdgeIds={hiddenSpoilerEdgeIds}
             allowDynamicExpansion={allowDynamicExpansion}
+            showSpoilerStatus={showPerspectiveSelector}
             onSelectNode={handleSelectNode}
             onSelectEdge={setSelectedEdgeId}
             onExpandNode={handleExpandNode}
@@ -1082,6 +1050,8 @@ function ExploreWorkspace({
             hiddenSpoilerNodeIds={hiddenSpoilerNodeIds}
             hiddenSpoilerEdgeIds={hiddenSpoilerEdgeIds}
             onRevealSpoiler={handleRevealSpoiler}
+            spoilerPolicy={spoilerPolicy}
+            isFictionalContext={showPerspectiveSelector}
             onClose={onClosePanel}
             scrollPositionsRef={panelScrollPositionsRef}
           />
@@ -1108,7 +1078,13 @@ export function ExplorePage() {
   const [fetchState, setFetchState] = useState<{
     completedKey: string | null;
     error: string | null;
-  }>({ completedKey: null, error: null });
+    /** Structured reason (no-match vs temporary failure …) so the recovery screen can respond correctly. */
+    failure: TopicLookupFailure | null;
+  }>({ completedKey: null, error: null, failure: null });
+  const [lookupSpoilerPolicy] = useLocalStorage<SpoilerPolicy>(
+    'rh.spoilerPolicy',
+    DEFAULT_SPOILER_POLICY
+  );
   const [retryTick, setRetryTick] = useState(0);
 
   const [wikidataResultState, setWikidataResultState] = useState<{
@@ -1186,6 +1162,45 @@ export function ExplorePage() {
 
     const controller = new AbortController();
 
+    if (isRemoteQuery) {
+      const query = queryParam ?? '';
+      lookupTopicWithRecovery({
+        provider: wikipediaProvider,
+        query,
+        signal: controller.signal,
+      })
+        .then((outcome) => {
+          if (controller.signal.aborted) return;
+          if (outcome.status === 'found') {
+            setRetrievedTopicState({ key: remoteRequestKey, topic: outcome.topic });
+            setFetchState({ completedKey: remoteRequestKey, error: null, failure: null });
+          } else {
+            setFetchState({
+              completedKey: remoteRequestKey,
+              error: outcome.failure.message,
+              failure: outcome.failure,
+            });
+          }
+        })
+        .catch((error) => {
+          if (
+            controller.signal.aborted ||
+            (error instanceof KnowledgeProviderError && error.code === 'ABORTED')
+          ) {
+            return;
+          }
+          const failure = classifyLookupError(error, query);
+          setFetchState({
+            completedKey: remoteRequestKey,
+            error: failure.message,
+            failure,
+          });
+        });
+      return () => {
+        controller.abort();
+      };
+    }
+
     const request =
       isWikiTopicParam && topicParam
         ? wikipediaProvider.getTopicById(topicParam, {
@@ -1203,7 +1218,7 @@ export function ExplorePage() {
       .then((topic) => {
         if (controller.signal.aborted) return;
         setRetrievedTopicState({ key: remoteRequestKey, topic });
-        setFetchState({ completedKey: remoteRequestKey, error: null });
+        setFetchState({ completedKey: remoteRequestKey, error: null, failure: null });
       })
       .catch((error) => {
         if (
@@ -1212,11 +1227,12 @@ export function ExplorePage() {
         ) {
           return;
         }
+        const failure = classifyLookupError(error, '');
         const message =
           error instanceof Error
             ? error.message
             : 'Unable to load topic from Wikipedia.';
-        setFetchState({ completedKey: remoteRequestKey, error: message });
+        setFetchState({ completedKey: remoteRequestKey, error: message, failure });
       });
 
     return () => {
@@ -1225,6 +1241,7 @@ export function ExplorePage() {
   }, [
     remoteRequestKey,
     isWikiTopicParam,
+    isRemoteQuery,
     isCuratedEntry,
     curatedResolution.topic.title,
     topicParam,
@@ -1380,11 +1397,21 @@ export function ExplorePage() {
     activeEnrichment,
   ]);
 
+  const recoveryCurated = useMemo(
+    () =>
+      findCuratedAlternatives({
+        query: queryParam ?? '',
+        topics: SAMPLE_TOPICS,
+        mode: activeMode,
+      }),
+    [queryParam, activeMode]
+  );
+
   const handleSelectCuratedTopic = (topicId: string) => {
     const exists = SAMPLE_TOPICS.some((t) => t.id === topicId);
     if (!exists) return;
     setRetrievedTopicState(null);
-    setFetchState({ completedKey: null, error: null });
+    setFetchState({ completedKey: null, error: null, failure: null });
     setWikidataResultState({ completedKey: null, data: null, error: null });
     setSearchParams({ topic: topicId });
   };
@@ -1396,7 +1423,7 @@ export function ExplorePage() {
 
   if ((isWikiTopicParam || isRemoteQuery) && !retrievedTopic) {
     return (
-      <div className="flex h-full min-h-[calc(100vh-3.5rem)] flex-col md:min-h-screen">
+      <div className="flex h-full min-h-[calc(100vh-3.5rem)] min-w-0 max-w-full flex-col overflow-x-hidden md:min-h-screen">
         <div className="flex items-center justify-between border-b border-white/[0.07] bg-[#12151B] px-4 py-3 sm:px-6">
           <Link
             to="/"
@@ -1420,51 +1447,39 @@ export function ExplorePage() {
               </p>
             </div>
           ) : (
-            <div className="max-w-md rounded-2xl border border-white/[0.08] bg-[#15181E] p-6 shadow-xl">
-              <AlertCircle className="mx-auto h-6 w-6 text-amber-400" />
-              <h1 className="font-editorial mt-3 text-2xl font-normal text-[#F2EFE9]">
-                Topic could not be loaded
-              </h1>
-              <p className="mt-2 text-sm text-[#9CA3AF]">
-                {loadError ??
-                  'No matching Wikipedia article was found for this query.'}
-              </p>
-
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setRetryTick((t) => t + 1)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B7CF6] px-4 py-2 text-xs font-medium text-[#0F1115] hover:bg-[#9D90F8]"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Retry
-                </button>
-                <Link
-                  to="/"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#1A1E26] px-4 py-2 text-xs font-medium text-[#F2EFE9] hover:bg-[#212631]"
-                >
-                  Back to Home
-                </Link>
-              </div>
-
-              <div className="mt-6 border-t border-white/[0.07] pt-4">
-                <p className="text-[11px] uppercase tracking-wider text-[#6B7280]">
-                  Curated Offline Topics
-                </p>
-                <div className="mt-2.5 flex flex-wrap justify-center gap-1.5">
-                  {SAMPLE_TOPICS.slice(0, 4).map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => handleSelectCuratedTopic(t.id)}
-                      className="rounded-lg border border-white/[0.08] bg-[#1A1E26] px-2.5 py-1 text-xs text-[#9CA3AF] hover:border-[#8B7CF6]/40 hover:text-[#F2EFE9]"
-                    >
-                      {t.title}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <TopicLookupRecovery
+              key={`${fetchState.completedKey}`}
+              failure={
+                fetchState.failure ?? {
+                  kind: 'upstream-error',
+                  query: queryParam ?? '',
+                  message:
+                    loadError ?? 'The topic could not be loaded right now.',
+                  retryable: true,
+                  suggestions: [],
+                }
+              }
+              curatedAlternatives={recoveryCurated.topics}
+              curatedAreRelevant={recoveryCurated.isRelevant}
+              spoilerPolicy={lookupSpoilerPolicy}
+              isFictionalMode={activeMode === 'fictional'}
+              onSubmitSearch={(next) =>
+                setSearchParams(
+                  activeMode ? { q: next, mode: activeMode } : { q: next }
+                )
+              }
+              onSelectSuggestion={(result) =>
+                result.provider === 'local-curated'
+                  ? handleSelectCuratedTopic(result.id)
+                  : setSearchParams(
+                      activeMode
+                        ? { topic: result.id, mode: activeMode }
+                        : { topic: result.id }
+                    )
+              }
+              onSelectCurated={handleSelectCuratedTopic}
+              onRetry={() => setRetryTick((t) => t + 1)}
+            />
           )}
         </div>
       </div>
@@ -1473,7 +1488,7 @@ export function ExplorePage() {
 
   if (!activeDataset) {
     return (
-      <div className="flex h-full min-h-[calc(100vh-3.5rem)] flex-col md:min-h-screen">
+      <div className="flex h-full min-h-[calc(100vh-3.5rem)] min-w-0 max-w-full flex-col overflow-x-hidden md:min-h-screen">
         <div className="flex items-center justify-between border-b border-white/[0.07] bg-[#12151B] px-4 py-3 sm:px-6">
           <Link
             to="/"

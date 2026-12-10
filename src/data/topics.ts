@@ -19,7 +19,6 @@ export const SAMPLE_TOPICS: Topic[] = [
       { id: 'spacetime', title: 'Spacetime Curvature', relation: 'Governing geometry' },
       { id: 'hawking', title: 'Hawking Radiation', relation: 'Quantum boundary effect' },
       { id: 'sagittarius-a', title: 'Sagittarius A*', relation: 'Galactic center' },
-      { id: 'artificial-intelligence', title: 'Artificial Intelligence', relation: 'Used in EHT imaging' },
     ],
   },
   {
@@ -39,8 +38,6 @@ export const SAMPLE_TOPICS: Topic[] = [
     connections: [
       { id: 'rosetta', title: 'The Rosetta Stone', relation: 'Key to decipherment' },
       { id: 'giza', title: 'Great Pyramid of Giza', relation: 'Architectural milestone' },
-      { id: 'greek-mythology', title: 'Greek Mythology', relation: 'Hellenistic syncretism' },
-      { id: 'the-ocean', title: 'The Ocean', relation: 'Mediterranean trade routes' },
     ],
   },
   {
@@ -60,7 +57,6 @@ export const SAMPLE_TOPICS: Topic[] = [
     connections: [
       { id: 'turing', title: 'Alan Turing', relation: 'Foundational theory' },
       { id: 'attention', title: 'Transformer Architecture', relation: 'Modern paradigm' },
-      { id: 'black-holes', title: 'Black Holes', relation: 'Scientific simulation' },
       { id: 'alignment', title: 'Machine Ethics', relation: 'Open philosophical question' },
     ],
   },
@@ -81,8 +77,6 @@ export const SAMPLE_TOPICS: Topic[] = [
     connections: [
       { id: 'mariana', title: 'Mariana Trench', relation: 'Deepest frontier' },
       { id: 'hydrothermal', title: 'Hydrothermal Vents', relation: 'Chemosynthetic life' },
-      { id: 'one-piece', title: 'One Piece', relation: 'Maritime inspiration' },
-      { id: 'ancient-egypt', title: 'Ancient Egypt', relation: 'Early navigation' },
     ],
   },
   {
@@ -102,8 +96,6 @@ export const SAMPLE_TOPICS: Topic[] = [
     connections: [
       { id: 'void-century', title: 'The Void Century', relation: 'Central historical mystery' },
       { id: 'poneglyphs', title: 'Poneglyphs', relation: 'Indestructible records' },
-      { id: 'the-ocean', title: 'The Ocean', relation: 'Geographic parallel' },
-      { id: 'greek-mythology', title: 'Greek Mythology', relation: 'Mythic motifs' },
     ],
   },
   {
@@ -123,8 +115,6 @@ export const SAMPLE_TOPICS: Topic[] = [
     connections: [
       { id: 'odyssey', title: 'The Odyssey', relation: 'Epic narrative' },
       { id: 'labyrinth', title: 'Labyrinth of Knossos', relation: 'Architectural myth' },
-      { id: 'ancient-egypt', title: 'Ancient Egypt', relation: 'Cultural exchange' },
-      { id: 'one-piece', title: 'One Piece', relation: 'Heroic archetypes' },
     ],
   },
 ];

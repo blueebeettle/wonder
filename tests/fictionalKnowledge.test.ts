@@ -57,7 +57,7 @@ test('universe identity resolves verified universes and keeps mythology distinct
         statementId: 'stmt-1',
         subjectEntityId: 'Q477948',
         propertyId: 'P1080',
-        objectEntityId: 'Q106200319',
+        objectEntityId: 'Q16682047',
         rank: 'normal',
         qualifiers: [],
         references: [],
@@ -71,7 +71,7 @@ test('universe identity resolves verified universes and keeps mythology distinct
     relationships: [],
   });
 
-  assert.equal(luffyResolved.universe?.id, 'Q106200319');
+  assert.equal(luffyResolved.universe?.id, 'Q16682047');
   assert.equal(luffyResolved.universe?.name, 'One Piece universe');
   assert.equal(luffyResolved.fictionalMeta?.category, 'Character');
   assert.equal(luffyResolved.fictionalMeta?.spoilerStatus, 'unknown');
@@ -109,10 +109,11 @@ test('universe identity resolves verified universes and keeps mythology distinct
   assert.equal(zeusResolved.fictionalMeta?.category, 'Mythological Entity');
 });
 
-test('canon status stays unknown unless evidence supports adaptation-specific or interpretive', () => {
+test('canon status stays unknown unless evidence supports it, and not-applicable for real-world/mythology', () => {
   const plainCharacter = makeEntity({ id: 'Q477948', entityTypeIds: ['Q95074'] });
   assert.equal(resolveCanonStatus(plainCharacter, 'fictional-entity'), 'unknown');
 
+  // P144 (based on) alone must NOT automatically imply adaptation-specific canon status
   const adaptedWork = makeEntity({
     id: 'Q2',
     statements: [
@@ -127,10 +128,13 @@ test('canon status stays unknown unless evidence supports adaptation-specific or
       },
     ],
   });
-  assert.equal(resolveCanonStatus(adaptedWork, 'fictional-work'), 'adaptation-specific');
+  assert.equal(resolveCanonStatus(adaptedWork, 'fictional-work'), 'unknown');
 
   const mythEntity = makeEntity({ id: 'Q34201' });
-  assert.equal(resolveCanonStatus(mythEntity, 'mythological'), 'interpretive');
+  assert.equal(resolveCanonStatus(mythEntity, 'mythological'), 'not-applicable');
+
+  const realPerson = makeEntity({ id: 'Q7251' });
+  assert.equal(resolveCanonStatus(realPerson, 'real-world'), 'not-applicable');
 });
 
 test('fictional category resolution handles characters, locations, works, and unknown', () => {

@@ -43,7 +43,17 @@ export type ExplorationPerspective =
   | 'in-universe'
   | 'mythological';
 
-export type SpoilerStatus = 'unknown' | 'contains-spoilers' | 'explicitly-marked';
+/**
+ * - `reviewed-safe`: a maintainer reviewed the Wonder-authored text/relationship and found it limited to
+ *   premise-level or real-world publication facts. Never inferred automatically.
+ * - `unknown`: no review exists. This is NOT a claim of safety and stays hidden under `cautious`.
+ * - `contains-spoilers` / `explicitly-marked`: protected under `cautious` and `balanced`.
+ */
+export type SpoilerStatus =
+  | 'reviewed-safe'
+  | 'unknown'
+  | 'contains-spoilers'
+  | 'explicitly-marked';
 
 export type SpoilerPolicy = 'cautious' | 'balanced' | 'unrestricted';
 

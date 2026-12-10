@@ -14,12 +14,15 @@ import {
   mergeRelationshipsIntoGraph,
 } from './graphAdapter.ts';
 import {
+  buildEdgeClaimKey,
   buildRelationshipEdgeId,
   getVerifiedWikidataId,
 } from './graphIdentity.ts';
 import {
   mergeLoreAndWikimediaKnowledge,
+  mergeLoreSpoilerReviewIntoNode,
   mergeSpoilerStatus,
+  preserveReviewedSummary,
 } from './knowledgeMerger.ts';
 import type { LoreResolvedBundle } from './localLoreProvider.ts';
 
@@ -57,6 +60,9 @@ export function buildUnifiedTopicDataset(params: {
 
       return {
         ...node,
+        // Live Wikipedia text replaces the curated summary but was never spoiler-reviewed: keep the
+        // reviewed wording so Cautious mode can keep showing something verified.
+        reviewedSummary: preserveReviewedSummary(node),
         summary: wikiTopic?.summary ?? node.summary,
         summarySource: wikipediaSource ?? node.summarySource,
         entitySource: wikidataEnrichment?.entity.source ?? node.entitySource,
@@ -111,10 +117,19 @@ export function buildUnifiedTopicDataset(params: {
           existingIds.add(mappedId);
           if (ln.wikidataId) wikidataToId.set(ln.wikidataId, ln.id);
           if (ln.loreEntityId) loreEntityToId.set(ln.loreEntityId, ln.id);
+        } else {
+          // Already present (e.g. as a Wikidata node): still honour the lore pack's spoiler review.
+          workingNodes = workingNodes.map((n) =>
+            n.id === mappedId ? mergeLoreSpoilerReviewIntoNode(n, ln) : n
+          );
         }
       }
 
       const existingEdgeIds = new Set(workingEdges.map((e) => e.id));
+      // The Wikidata statements were already merged above under the curated root id, while the lore merge
+      // re-derived the same statements under the Wikidata root id (a different edge id for the identical
+      // claim). Remapped edges are therefore also compared by claim identity, not only by id.
+      const existingClaimKeys = new Set(workingEdges.map((e) => buildEdgeClaimKey(e)));
       for (const le of mergedLore.dataset.initialEdges) {
         const mappedSource =
           le.source === mergedLore.dataset.rootTopicId
@@ -133,9 +148,14 @@ export function buildUnifiedTopicDataset(params: {
           source: mappedSource,
           target: mappedTarget,
         };
-        if (!existingEdgeIds.has(remappedEdge.id)) {
+        const claimKey = buildEdgeClaimKey(remappedEdge);
+        if (
+          !existingEdgeIds.has(remappedEdge.id) &&
+          !existingClaimKeys.has(claimKey)
+        ) {
           workingEdges.push(remappedEdge);
           existingEdgeIds.add(remappedEdge.id);
+          existingClaimKeys.add(claimKey);
         }
       }
     }
@@ -200,6 +220,13 @@ export function mergeDatasetEnrichmentIntoWorkspaceState(params: {
           ? incoming.classification
           : existing.classification,
       mode: incoming.mode !== 'unknown' ? incoming.mode : existing.mode,
+      // Spoiler review data may arrive with the async enrichment: merge, never downgrade.
+      spoilerStatus: mergeSpoilerStatus(
+        existing.spoilerStatus,
+        incoming.spoilerStatus
+      ),
+      reviewedSummary: existing.reviewedSummary ?? incoming.reviewedSummary,
+      spoilerReviewNote: existing.spoilerReviewNote ?? incoming.spoilerReviewNote,
     };
   });
 
@@ -213,10 +240,13 @@ export function mergeDatasetEnrichmentIntoWorkspaceState(params: {
 
   const nextEdges = [...currentEdges];
   const existingEdgeIds = new Set(nextEdges.map((e) => e.id));
+  const existingClaimKeys = new Set(nextEdges.map((e) => buildEdgeClaimKey(e)));
   for (const edge of incomingDataset.initialEdges) {
-    if (!existingEdgeIds.has(edge.id)) {
+    const claimKey = buildEdgeClaimKey(edge);
+    if (!existingEdgeIds.has(edge.id) && !existingClaimKeys.has(claimKey)) {
       nextEdges.push(edge);
       existingEdgeIds.add(edge.id);
+      existingClaimKeys.add(claimKey);
     }
   }
 
@@ -319,6 +349,12 @@ export function applyAsyncExpansionResult(params: {
           universeName: loreBundle.universe.name,
           provenance: 'lore-pack',
           spoilerStatus: item.targetEntity.spoilerMetadata.status,
+          ...(item.targetEntity.spoilerMetadata.status === 'reviewed-safe'
+            ? {
+                reviewedSummary: item.targetEntity.description,
+                spoilerReviewNote: item.targetEntity.spoilerMetadata.scopeNote,
+              }
+            : {}),
           wikidataId: item.targetEntity.wikidataId,
           loreEntityId: `lore:${loreBundle.pack.metadata.packId}:${item.targetEntity.id}`,
           source: item.relationship.provenance,
@@ -329,12 +365,29 @@ export function applyAsyncExpansionResult(params: {
           wikidataToNodeId.set(item.targetEntity.wikidataId, targetId);
         }
         totalAdded += 1;
+      } else {
+        workingNodes = workingNodes.map((n) =>
+          n.id === targetId
+            ? mergeLoreSpoilerReviewIntoNode(n, {
+                spoilerStatus: item.targetEntity.spoilerMetadata.status,
+                reviewedSummary:
+                  item.targetEntity.spoilerMetadata.status === 'reviewed-safe'
+                    ? item.targetEntity.description
+                    : undefined,
+                spoilerReviewNote:
+                  item.targetEntity.spoilerMetadata.status === 'reviewed-safe'
+                    ? item.targetEntity.spoilerMetadata.scopeNote
+                    : undefined,
+              })
+            : n
+        );
       }
 
       const edgeId = buildRelationshipEdgeId({
         sourceId: sourceNodeId,
         propertyId: item.relationship.propertyId,
         targetId,
+        continuity: item.continuity,
       });
       if (!existingEdgeIds.has(edgeId)) {
         workingEdges.push({

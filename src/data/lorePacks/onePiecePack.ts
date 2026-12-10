@@ -24,6 +24,16 @@ const WIKIDATA_OP_SOURCE = {
   accessedAt: '2026-12-10',
 };
 
+/**
+ * Review notes for `reviewed-safe` entries. `reviewed-safe` is assigned manually, per entry, only when the
+ * Wonder-authored description/label was read and found to contain nothing beyond the stated scope. Everything
+ * not reviewed stays `unknown` (hidden under Cautious) — absence of a flag is never treated as safety.
+ */
+const REVIEW_REAL_WORLD_FACTS =
+  'Reviewed (Browser QA Corrections stage): real-world publication/authorship facts only; no story content. Owner re-confirmation recommended.';
+const REVIEW_PREMISE_ONLY =
+  'Reviewed (Browser QA Corrections stage): series premise and world setting only; no plot developments, character fates or reveals. Owner re-confirmation recommended.';
+
 export const ONE_PIECE_LORE_PACK: LorePack = {
   metadata: {
     packId: 'one-piece',
@@ -32,7 +42,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
     title: 'One Piece — Core World Pack',
     description:
       'Original concise overview of key characters, factions, seas, and concepts in Eiichiro Oda’s One Piece.',
-    universeId: 'Q106200319',
+    universeId: 'Q16682047',
     universeName: 'One Piece universe',
     universeDescription:
       'Maritime fictional world divided into four Blues by the Red Line and bisected by the Grand Line.',
@@ -53,10 +63,10 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Japanese manga series written and illustrated by Eiichiro Oda, serialized in Weekly Shonen Jump since 1997.',
       category: 'Creative Work',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
-      spoilerMetadata: { status: 'unknown' },
+      spoilerMetadata: { status: 'reviewed-safe', scopeNote: REVIEW_REAL_WORLD_FACTS },
       sources: [WIKI_OP_SOURCE, WIKIDATA_OP_SOURCE],
     },
     {
@@ -67,10 +77,10 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Japanese manga artist and creator of the One Piece series.',
       category: 'Unknown',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Real-world creator',
       canonStatus: 'not-applicable',
-      spoilerMetadata: { status: 'unknown' },
+      spoilerMetadata: { status: 'reviewed-safe', scopeNote: REVIEW_REAL_WORLD_FACTS },
       sources: [WIKI_OP_SOURCE],
     },
     {
@@ -81,7 +91,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Captain of the Straw Hat Pirates who seeks the legendary treasure One Piece to become the Pirate King.',
       category: 'Character',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
       spoilerMetadata: { status: 'contains-spoilers', scopeNote: 'Contains general series premise.' },
@@ -95,7 +105,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Three-sword-style swordsman and first crewmate to join Monkey D. Luffy’s Straw Hat Pirates.',
       category: 'Character',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
       spoilerMetadata: { status: 'unknown' },
@@ -108,7 +118,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Navigator and cartographer of the Straw Hat Pirates aiming to draw a complete map of the world.',
       category: 'Character',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
       spoilerMetadata: { status: 'unknown' },
@@ -122,7 +132,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Pirate crew led by Monkey D. Luffy sailing across the Grand Line aboard the Thousand Sunny.',
       category: 'Faction',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
       spoilerMetadata: { status: 'unknown' },
@@ -136,7 +146,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Four of the most powerful pirate captains ruling territories in the New World half of the Grand Line.',
       category: 'Faction',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
       spoilerMetadata: { status: 'contains-spoilers' },
@@ -149,7 +159,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Global political coalition of nations maintaining order through the Marines and prohibiting Void Century research.',
       category: 'Faction',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
       spoilerMetadata: { status: 'unknown' },
@@ -163,10 +173,10 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Equatorial ocean current with erratic weather and magnetic fields where the One Piece is rumored to lie.',
       category: 'Location',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
-      spoilerMetadata: { status: 'unknown' },
+      spoilerMetadata: { status: 'reviewed-safe', scopeNote: REVIEW_PREMISE_ONLY },
       sources: [WIKI_OP_SOURCE],
     },
     {
@@ -177,7 +187,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Second ship of the Straw Hat Pirates, built from Adam Wood after the Going Merry.',
       category: 'Artifact',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
       spoilerMetadata: { status: 'contains-spoilers' },
@@ -191,10 +201,10 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Supernatural fruits that grant unique powers in exchange for losing the ability to swim.',
       category: 'Ability',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
-      spoilerMetadata: { status: 'unknown' },
+      spoilerMetadata: { status: 'reviewed-safe', scopeNote: REVIEW_PREMISE_ONLY },
       sources: [WIKI_OP_SOURCE],
     },
     {
@@ -204,7 +214,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Devil Fruit eaten by Monkey D. Luffy that gives his body rubber-like elasticity.',
       category: 'Ability',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
       spoilerMetadata: { status: 'unknown' },
@@ -217,7 +227,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'Latent spiritual power usable for heightened perception, defensive armor, or exerting willpower.',
       category: 'Ability',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
       spoilerMetadata: { status: 'unknown' },
@@ -230,7 +240,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       description:
         'A 100-year gap in recorded world history suppressed by the World Government and recorded on Poneglyphs.',
       category: 'Event',
-      universeId: 'Q106200319',
+      universeId: 'Q16682047',
       continuity: 'Manga',
       canonStatus: 'canon',
       spoilerMetadata: { status: 'contains-spoilers' },
@@ -380,7 +390,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
       perspective: 'real-world',
       sources: [WIKI_OP_SOURCE, WIKIDATA_OP_SOURCE],
       continuity: 'Manga',
-      spoilerMetadata: { status: 'unknown' },
+      spoilerMetadata: { status: 'reviewed-safe', scopeNote: REVIEW_REAL_WORLD_FACTS },
     },
   ],
 };

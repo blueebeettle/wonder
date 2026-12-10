@@ -59,6 +59,13 @@ export interface GraphConceptNode {
   loreSource?: KnowledgeSource;
   conflicts?: KnowledgeConflict[];
   spoilerStatus?: SpoilerStatus;
+  /** Maintainer's note explaining why `spoilerStatus` is `reviewed-safe`. */
+  spoilerReviewNote?: string;
+  /**
+   * The Wonder-authored text that was actually reviewed. Live Wikipedia/Wikidata text that replaces
+   * `summary` has NOT been reviewed, so Cautious mode shows this field instead.
+   */
+  reviewedSummary?: string;
   isCentral?: boolean;
   tags?: string[];
 }
@@ -78,6 +85,11 @@ export interface GraphRelationshipEdge {
   references?: KnowledgeReference[];
   provenance?: KnowledgeSource;
   spoilerStatus?: SpoilerStatus;
+  /**
+   * Present only on a grouped visual relationship: every original claim that states the same fact in the
+   * same context (including the primary one, which supplies this edge's `id`). Originals are never discarded.
+   */
+  groupedEdges?: GraphRelationshipEdge[];
 }
 
 export interface NodeExpansionPayload {
@@ -109,6 +121,8 @@ export interface TopicNodeData extends Record<string, unknown> {
   expansionStatus?: NodeExpansionStatus;
   isNewlyAdded?: boolean;
   isSpoilerHidden?: boolean;
+  /** True only when the node carries an explicit maintainer review (`reviewed-safe`). */
+  isReviewedSafe?: boolean;
   onExpand?: (nodeId: string) => void;
 }
 
@@ -122,5 +136,9 @@ export interface RelationshipEdgeData extends Record<string, unknown> {
   parallelIndex?: number;
   parallelCount?: number;
   isParallelReversed?: boolean;
+  /** Number of original claims folded into this visual relationship (1 when ungrouped). */
+  evidenceCount?: number;
+  /** Spoiler-safe accessible name; never contains hidden titles or labels. */
+  accessibleLabel?: string;
   onSelect?: (edgeId: string) => void;
 }

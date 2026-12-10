@@ -20,27 +20,19 @@ interface CuratedUniverseRecord {
 }
 
 const VERIFIED_UNIVERSES: Record<string, CuratedUniverseRecord> = {
-  // One Piece universe
-  Q106200319: {
-    id: 'Q106200319',
+  // One Piece narrative universe (verified via P1080 on Q477948)
+  Q16682047: {
+    id: 'Q16682047',
     name: 'One Piece universe',
     description:
       'Maritime fictional world created by Eiichiro Oda, spanning the Four Blues, the Grand Line, and the Red Line.',
     relatedWorks: ['One Piece'],
-    wikidataId: 'Q106200319',
+    wikidataId: 'Q16682047',
   },
   // Tolkien's legendarium / Middle-earth
-  Q19786: {
-    id: 'Q19786',
-    name: 'Middle-earth (Tolkien legendarium)',
-    description:
-      'Mythopoeic fantasy world created by J. R. R. Tolkien, setting of The Hobbit and The Lord of the Rings.',
-    relatedWorks: ['The Hobbit', 'The Lord of the Rings', 'The Silmarillion'],
-    wikidataId: 'Q19786',
-  },
   Q81738: {
     id: 'Q81738',
-    name: 'Tolkien legendarium',
+    name: 'Tolkien’s legendarium',
     description:
       'Connected body of mythopoeic writings by J. R. R. Tolkien.',
     relatedWorks: ['The Hobbit', 'The Lord of the Rings', 'The Silmarillion'],
@@ -51,34 +43,25 @@ const VERIFIED_UNIVERSES: Record<string, CuratedUniverseRecord> = {
     id: 'Q462',
     name: 'Star Wars',
     description:
-      'Space-opera fictional universe created by George Lucas.',
+      'Space-opera multimedia franchise and universe created by George Lucas.',
     relatedWorks: ['Star Wars', 'The Empire Strikes Back', 'Return of the Jedi'],
     wikidataId: 'Q462',
   },
   Q19786052: {
     id: 'Q19786052',
-    name: 'Star Wars canon',
-    description: 'Primary Star Wars narrative continuity.',
+    name: 'Star Wars universe',
+    description: 'Fictional background of Star Wars.',
     relatedWorks: ['Star Wars'],
     wikidataId: 'Q19786052',
   },
-  // Wizarding World / Harry Potter universe
-  Q21694923: {
-    id: 'Q21694923',
-    name: 'Wizarding World',
+  // Harry Potter / Wizarding World universe
+  Q5410773: {
+    id: 'Q5410773',
+    name: 'Harry Potter universe',
     description:
-      'Fantasy universe created by J. K. Rowling, centered on Harry Potter and Fantastic Beasts.',
+      'Fictional magical universe created by J. K. Rowling.',
     relatedWorks: ['Harry Potter', 'Fantastic Beasts'],
-    wikidataId: 'Q21694923',
-  },
-  // Naruto universe
-  Q19822974: {
-    id: 'Q19822974',
-    name: 'Naruto universe',
-    description:
-      'Shinobi fictional universe created by Masashi Kishimoto.',
-    relatedWorks: ['Naruto', 'Naruto: Shippuden'],
-    wikidataId: 'Q19822974',
+    wikidataId: 'Q5410773',
   },
   // Greek mythology (kept distinct from modern commercial franchises)
   Q34726: {
@@ -92,14 +75,13 @@ const VERIFIED_UNIVERSES: Record<string, CuratedUniverseRecord> = {
   },
 };
 
-// Verified mapping from well-known work Q-IDs to universe Q-IDs (when P1080 is absent on the work itself)
+// Verified mapping from well-known work/franchise Q-IDs to universe Q-IDs
 const WORK_TO_UNIVERSE_QID: Record<string, string> = {
-  Q28667972: 'Q106200319', // One Piece manga -> One Piece universe
-  Q474717: 'Q106200319', // One Piece franchise -> One Piece universe
-  Q8337: 'Q21694923', // Harry Potter -> Wizarding World
-  Q169846: 'Q19822974', // Naruto -> Naruto universe
-  Q244293: 'Q19786', // The Lord of the Rings -> Middle-earth
-  Q15228: 'Q19786', // The Lord of the Rings -> Middle-earth
+  Q28667972: 'Q16682047', // One Piece manga -> One Piece universe
+  Q710324: 'Q16682047', // One Piece anime -> One Piece universe
+  Q673: 'Q16682047', // One Piece media franchise -> One Piece universe
+  Q8337: 'Q5410773', // Harry Potter book series -> Harry Potter universe
+  Q15228: 'Q81738', // The Lord of the Rings -> Tolkien's legendarium
 };
 
 const CHARACTER_QIDS = new Set([
@@ -115,12 +97,14 @@ const CHARACTER_QIDS = new Set([
 
 const LOCATION_QIDS = new Set([
   'Q3895768', // fictional location
-  'Q19786', // Middle-earth
+  'Q79734', // Middle-earth
   'Q559618', // fictional universe
   'Q1439972', // fictional country
   'Q20671645', // fictional planet
   'Q271669', // fictional planet / realm
   'Q1779104', // fictional school / building
+  'Q16363579', // fictional region (e.g. Grand Line)
+  'Q23955658', // mythological place
 ]);
 
 const FACTION_QIDS = new Set([
@@ -158,17 +142,11 @@ export function resolveFictionalCategory(
 }
 
 export function resolveCanonStatus(
-  entity: KnowledgeEntity,
+  _entity: KnowledgeEntity,
   classification: EntityClassification
 ): CanonStatus {
-  if (classification === 'mythological') {
-    return 'interpretive';
-  }
-  const hasBasedOn = entity.statements.some(
-    (s) => s.propertyId === 'P144' && s.rank !== 'deprecated'
-  );
-  if (hasBasedOn) {
-    return 'adaptation-specific';
+  if (classification === 'real-world' || classification === 'mythological') {
+    return 'not-applicable';
   }
   return 'unknown';
 }
@@ -289,6 +267,8 @@ const REAL_WORLD_PROPS = new Set([
   'P27', // country of citizenship
   'P112', // founded by
   'P61', // discoverer or inventor
+  'P800', // notable work (creator → creative work)
+  'P17', // country
 ]);
 
 const IN_UNIVERSE_PROPS = new Set([
@@ -319,7 +299,12 @@ export function matchesExplorationPerspective(
   if (explicitPerspective) {
     return explicitPerspective === perspective;
   }
-  if (!propertyId) return true;
+  if (!propertyId) {
+    // No property context (curated edges): this predicate cannot place the edge, so it must not claim every
+    // such edge for the real-world or in-universe lens — `resolveEdgePerspective` places those edges from
+    // their endpoints instead. Only a mythological root keeps its whole tradition under that lens.
+    return perspective === 'mythological' && entityClassification === 'mythological';
+  }
   if (perspective === 'real-world') {
     return (
       REAL_WORLD_PROPS.has(propertyId) ||

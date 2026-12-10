@@ -14,11 +14,17 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
-import { SPOILER_DISCLAIMER } from '../../services/knowledge/spoilerPolicy';
+import { getRelationshipEvidence } from '../../services/knowledge/relationshipGrouping';
+import {
+  describeSpoilerStatus,
+  SPOILER_DISCLAIMER,
+  selectSpoilerSafeSummary,
+} from '../../services/knowledge/spoilerPolicy';
 import type {
   CanonStatus,
   ContentMode,
   KnowledgeTopic,
+  SpoilerPolicy,
   WikidataEnrichmentResult,
 } from '../../types/knowledge';
 import type {
@@ -78,8 +84,74 @@ interface TopicInfoPanelProps {
   hiddenSpoilerNodeIds?: Set<string>;
   hiddenSpoilerEdgeIds?: Set<string>;
   onRevealSpoiler?: (itemId: string) => void;
+  /** Active spoiler policy and whether spoiler handling applies (fictional/mythological context). */
+  spoilerPolicy?: SpoilerPolicy;
+  isFictionalContext?: boolean;
   onClose: () => void;
   scrollPositionsRef?: React.MutableRefObject<Map<string, number>>;
+}
+
+/** Provenance of one original claim behind a relationship (statement, qualifiers, references, source). */
+function EvidenceDetails({
+  claim,
+  hideQualifiers = false,
+}: {
+  claim: GraphRelationshipEdge;
+  hideQualifiers?: boolean;
+}) {
+  return (
+    <div className="mt-1.5 space-y-1 text-[11px] text-[#9CA3AF]">
+      {claim.continuity && (
+        <p>
+          Continuity: <span className="text-[#F2EFE9]">{claim.continuity}</span>
+        </p>
+      )}
+      {!hideQualifiers && claim.qualifiers && claim.qualifiers.length > 0 && (
+        <ul className="space-y-0.5">
+          {claim.qualifiers.map((q, idx) => (
+            <li key={`${q.propertyId}-${idx}`}>
+              {q.propertyLabel ?? q.propertyId}:{' '}
+              <span className="text-[#F2EFE9]">{q.value}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {claim.statementId && (
+        <p className="break-all font-mono text-[10px] text-[#6B7280]">
+          Statement: {claim.statementId}
+          {claim.additionalStatementIds &&
+            claim.additionalStatementIds.length > 0 && (
+              <span>
+                {' '}
+                (+{claim.additionalStatementIds.length} supporting claim
+                {claim.additionalStatementIds.length > 1 ? 's' : ''})
+              </span>
+            )}
+        </p>
+      )}
+      <p>
+        References:{' '}
+        <span className="text-[#F2EFE9]">{claim.references?.length ?? 0}</span>
+      </p>
+      {claim.provenance && (
+        <p>
+          Source:{' '}
+          {claim.provenance.url ? (
+            <a
+              href={claim.provenance.url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-[#7DD3FC] hover:underline"
+            >
+              {claim.provenance.title}
+            </a>
+          ) : (
+            <span className="text-[#F2EFE9]">{claim.provenance.title}</span>
+          )}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function formatCanonLabel(status: CanonStatus): string {
@@ -132,6 +204,8 @@ export function TopicInfoPanel({
   hiddenSpoilerNodeIds,
   hiddenSpoilerEdgeIds,
   onRevealSpoiler,
+  spoilerPolicy = 'balanced',
+  isFictionalContext = false,
   onClose,
   scrollPositionsRef,
 }: TopicInfoPanelProps) {
@@ -206,6 +280,7 @@ export function TopicInfoPanel({
       );
     }
 
+    const evidence = getRelationshipEvidence(selectedEdge);
     const wikidataUrl = edgeSourceNode.wikidataId
       ? `https://www.wikidata.org/wiki/${encodeURIComponent(edgeSourceNode.wikidataId)}`
       : selectedEdge.provenance?.url;
@@ -261,7 +336,9 @@ export function TopicInfoPanel({
                 Source Entity
               </span>
               <p className="mt-0.5 text-sm font-medium text-[#F2EFE9]">
-                {edgeSourceNode.title}
+                {hiddenSpoilerNodeIds?.has(edgeSourceNode.id)
+                  ? 'Spoiler hidden'
+                  : edgeSourceNode.title}
               </p>
             </button>
 
@@ -289,70 +366,90 @@ export function TopicInfoPanel({
             </button>
           </div>
 
-          {selectedEdge.qualifiers && selectedEdge.qualifiers.length > 0 && (
-            <div className="rounded-xl border border-white/[0.07] bg-[#181C24] p-4">
+          {evidence.length > 1 ? (
+            <section
+              aria-label="Relationship evidence"
+              className="space-y-2 rounded-xl border border-white/[0.07] bg-[#181C24] p-4"
+            >
               <h3 className="text-[11px] font-medium uppercase tracking-wider text-[#9CA3AF]">
-                Qualifiers
+                Evidence & Provenance · {evidence.length} claims
               </h3>
-              <ul className="mt-2 space-y-1.5">
-                {selectedEdge.qualifiers.map((q, idx) => (
+              <p className="text-[11px] leading-relaxed text-[#6B7280]">
+                These claims state the same relationship in the same context,
+                so they are shown once on the graph. Each original claim is
+                kept below.
+              </p>
+              <ul className="space-y-2">
+                {evidence.map((claim) => (
                   <li
-                    key={`${q.propertyId}-${idx}`}
-                    className="flex items-center justify-between gap-2 text-[#D1D5DB]"
+                    key={claim.id}
+                    className="rounded-lg border border-white/[0.06] bg-[#14171D] px-3 py-2.5"
                   >
-                    <span className="text-[#9CA3AF]">
-                      {q.propertyLabel ?? q.propertyId}
-                    </span>
-                    <span className="font-medium">{q.value}</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-[#F2EFE9]">
+                        {claim.label}
+                      </span>
+                      {claim.propertyId && (
+                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#7DD3FC]">
+                          {claim.propertyId}
+                        </span>
+                      )}
+                    </div>
+                    <EvidenceDetails claim={claim} />
                   </li>
                 ))}
               </ul>
-            </div>
-          )}
-
-          <div className="rounded-xl border border-white/[0.07] bg-[#181C24] p-4 space-y-2">
-            <h3 className="text-[11px] font-medium uppercase tracking-wider text-[#9CA3AF]">
-              Evidence & Provenance
-            </h3>
-            {selectedEdge.statementId && (
-              <p className="font-mono text-[10px] text-[#6B7280] break-all">
-                Statement: {selectedEdge.statementId}
-                {selectedEdge.additionalStatementIds &&
-                  selectedEdge.additionalStatementIds.length > 0 && (
-                    <span>
-                      {' '}
-                      (+{selectedEdge.additionalStatementIds.length} supporting
-                      claim
-                      {selectedEdge.additionalStatementIds.length > 1
-                        ? 's'
-                        : ''}
-                      )
-                    </span>
-                  )}
+              <p className="pt-1 text-[10px] leading-relaxed text-[#6B7280]">
+                Relationships reflect structured claims from the active data
+                source and are not independently verified facts.
               </p>
-            )}
-            <p className="text-[#9CA3AF]">
-              References:{' '}
-              <span className="text-[#F2EFE9]">
-                {selectedEdge.references?.length ?? 0}
-              </span>
-            </p>
-            {wikidataUrl && (
-              <a
-                href={wikidataUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[#7DD3FC] hover:underline"
-              >
-                Inspect source on Wikidata
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
-            <p className="pt-1 text-[10px] leading-relaxed text-[#6B7280]">
-              Relationships reflect structured claims from the active data
-              source and are not independently verified facts.
-            </p>
-          </div>
+            </section>
+          ) : (
+            <>
+              {selectedEdge.qualifiers && selectedEdge.qualifiers.length > 0 && (
+                <div className="rounded-xl border border-white/[0.07] bg-[#181C24] p-4">
+                  <h3 className="text-[11px] font-medium uppercase tracking-wider text-[#9CA3AF]">
+                    Qualifiers
+                  </h3>
+                  <ul className="mt-2 space-y-1.5">
+                    {selectedEdge.qualifiers.map((q, idx) => (
+                      <li
+                        key={`${q.propertyId}-${idx}`}
+                        className="flex items-center justify-between gap-2 text-[#D1D5DB]"
+                      >
+                        <span className="text-[#9CA3AF]">
+                          {q.propertyLabel ?? q.propertyId}
+                        </span>
+                        <span className="font-medium">{q.value}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-white/[0.07] bg-[#181C24] p-4 space-y-2">
+                <h3 className="text-[11px] font-medium uppercase tracking-wider text-[#9CA3AF]">
+                  Evidence & Provenance
+                </h3>
+                <EvidenceDetails claim={selectedEdge} hideQualifiers />
+                {wikidataUrl && (
+                  <a
+                    href={wikidataUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[#7DD3FC] hover:underline"
+                  >
+                    Inspect source on Wikidata
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+                <p className="pt-1 text-[10px] leading-relaxed text-[#6B7280]">
+                  Relationships reflect structured claims from the active data
+                  source and are not independently verified facts.
+                </p>
+              </div>
+            </>
+          )}
         </div>
       </aside>
     );
@@ -384,13 +481,29 @@ export function TopicInfoPanel({
     enrichment?.classificationLabel
   );
 
-  const displaySummary = isLazyReady && lazyNodeDetails?.topic
+  const liveSummary = isLazyReady && lazyNodeDetails?.topic
     ? lazyNodeDetails.topic.summary
     : !isRetrievedRoot &&
         lazyNodeDetails?.nodeId === selectedNode.id &&
         lazyNodeDetails.wikidataDescription
       ? lazyNodeDetails.wikidataDescription
       : selectedNode.summary;
+
+  // Live Wikipedia/Wikidata text was never spoiler-reviewed: in Cautious mode a reviewed entry shows its
+  // reviewed wording instead (and its live image stays out of view).
+  const safeSummary = selectSpoilerSafeSummary({
+    policy: spoilerPolicy,
+    spoilerStatus: selectedNode.spoilerStatus,
+    summary: liveSummary,
+    reviewedSummary: selectedNode.reviewedSummary,
+    isFictionalContext,
+  });
+  const displaySummary = safeSummary.text;
+  const spoilerStatusInfo = describeSpoilerStatus(selectedNode.spoilerStatus);
+  const hideLiveMedia =
+    isFictionalContext &&
+    spoilerPolicy === 'cautious' &&
+    selectedNode.spoilerStatus === 'reviewed-safe';
 
   const activeWikipediaSource = isRetrievedRoot
     ? knowledgeTopic?.sources.find((s) => s.provider === 'wikipedia') ??
@@ -414,11 +527,13 @@ export function TopicInfoPanel({
       ? selectedNode.source
       : undefined);
 
-  const activeThumbnail = isRetrievedRoot
-    ? knowledgeTopic?.thumbnail
-    : isLazyReady
-      ? lazyNodeDetails?.topic?.thumbnail
-      : undefined;
+  const activeThumbnail = hideLiveMedia
+    ? undefined
+    : isRetrievedRoot
+      ? knowledgeTopic?.thumbnail
+      : isLazyReady
+        ? lazyNodeDetails?.topic?.thumbnail
+        : undefined;
 
   const classificationNote =
     enrichment?.classificationNote ??
@@ -620,6 +735,13 @@ export function TopicInfoPanel({
         <p className="text-sm leading-relaxed text-[#9CA3AF]">
           {displaySummary}
         </p>
+        {safeSummary.isReviewedSubstitute && (
+          <p className="text-[11px] leading-relaxed text-[#6B7280]">
+            Showing the reviewed summary because Cautious mode only displays
+            text that has been reviewed for spoilers. Switch to Balanced to
+            read the live Wikipedia summary.
+          </p>
+        )}
 
         {selectedNode.tags && selectedNode.tags.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
@@ -748,8 +870,24 @@ export function TopicInfoPanel({
                   )}
                 </span>
               </p>
-              <p className="text-[10px] text-[#6B7280]">
-                Spoiler status: Unverified (may contain plot details)
+              <p
+                data-spoiler-tone={spoilerStatusInfo.tone}
+                className={`text-[10px] ${
+                  spoilerStatusInfo.tone === 'reviewed-safe'
+                    ? 'text-emerald-300/90'
+                    : spoilerStatusInfo.tone === 'spoiler'
+                      ? 'text-amber-300/90'
+                      : 'text-[#6B7280]'
+                }`}
+              >
+                Spoiler status: {spoilerStatusInfo.label} —{' '}
+                {spoilerStatusInfo.description}
+                {selectedNode.spoilerStatus === 'reviewed-safe' &&
+                  selectedNode.spoilerReviewNote && (
+                    <span className="block text-[#6B7280]">
+                      Review note: {selectedNode.spoilerReviewNote}
+                    </span>
+                  )}
               </p>
             </div>
           </section>

@@ -4,10 +4,18 @@ import { extractRelationships } from './relationshipExtractor.ts';
 import { resolveFictionalUniverseAndMetadata } from './universeResolver.ts';
 import { wikidataProvider } from './wikidataProvider.ts';
 
+const enrichmentCache = new Map<string, WikidataEnrichmentResult>();
+const MAX_ENRICHMENT_CACHE = 80;
+
 export async function enrichTopicWithWikidata(
   wikidataId: string,
   signal?: AbortSignal
 ): Promise<WikidataEnrichmentResult> {
+  const cached = enrichmentCache.get(wikidataId);
+  if (cached) {
+    return cached;
+  }
+
   const entity = await wikidataProvider.getEntity(wikidataId, signal);
   const classificationOutput = await classifyWikidataEntity(entity, signal);
 
@@ -18,7 +26,8 @@ export async function enrichTopicWithWikidata(
     relationships = await extractRelationships(
       entity,
       classificationOutput.classification,
-      signal
+      signal,
+      { limit: 20 }
     );
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
@@ -43,7 +52,7 @@ export async function enrichTopicWithWikidata(
     // Non-fatal: keep classification and relationships intact
   }
 
-  return {
+  const result: WikidataEnrichmentResult = {
     entity,
     classification: classificationOutput.classification,
     contentMode: classificationOutput.contentMode,
@@ -54,4 +63,14 @@ export async function enrichTopicWithWikidata(
     universe,
     partial,
   };
+
+  if (!partial) {
+    if (enrichmentCache.size >= MAX_ENRICHMENT_CACHE) {
+      const oldest = enrichmentCache.keys().next().value;
+      if (oldest) enrichmentCache.delete(oldest);
+    }
+    enrichmentCache.set(wikidataId, result);
+  }
+
+  return result;
 }

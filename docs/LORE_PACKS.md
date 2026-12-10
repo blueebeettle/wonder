@@ -13,7 +13,7 @@ Defined in `src/types/lorePack.ts`:
   - `schemaVersion`: Must match `LORE_PACK_SCHEMA_VERSION` (`"1.0.0"`).
   - `packVersion`: Semantic version of the pack contents (e.g. `"1.0.0"`).
   - `title`, `description`, `maintainers`: Human-readable pack metadata.
-  - `universeId`, `universeName`, `universeDescription`: Canonical universe identifier (Wikidata Q-ID when available, e.g. `Q106200319`). Set `isMythologicalTradition: true` for traditional mythologies.
+  - `universeId`, `universeName`, `universeDescription`: Canonical universe identifier (Wikidata Q-ID when available, e.g. `Q16682047` for the One Piece universe). Set `isMythologicalTradition: true` for traditional mythologies.
   - `license`: `{ name, url?, attributionText }` — must specify an open license and attribution text.
   - `sources`: Non-empty array of `LoreSourceReference` entries.
 
@@ -26,7 +26,11 @@ Defined in `src/types/lorePack.ts`:
   - `universeId`: Must match `metadata.universeId`.
   - `continuity`: Specific continuity or tradition (e.g. `Manga`, `Homeric tradition`, `Hesiodic tradition`).
   - `canonStatus`: `canon`, `adaptation-specific`, `non-canon`, `interpretive`, `not-applicable` (recommended for traditional mythology), or `unknown`.
-  - `spoilerMetadata`: `{ status: 'unknown' | 'contains-spoilers' | 'explicitly-marked', scopeNote? }`.
+  - `spoilerMetadata`: `{ status: 'reviewed-safe' | 'unknown' | 'contains-spoilers' | 'explicitly-marked', scopeNote? }`.
+    - `unknown` means *nobody has reviewed this*. It is **not** a claim that the entry is safe, and Cautious mode hides it.
+    - `reviewed-safe` means a human reviewed the entry and found no plot details at the scope described. **`scopeNote` is required** (at least 20 characters) and must say what was reviewed, e.g. "Real-world publication facts only" or "Premise-level setting only; no story events". The validator rejects `reviewed-safe` without it. A reviewed entry stays visible in Cautious mode; live Wikipedia text is *not* covered by the review, so Cautious shows the reviewed wording instead.
+    - `contains-spoilers` / `explicitly-marked` always win: when sources disagree, the stricter status is kept and a review never downgrades a spoiler flag.
+    - Never mark something `reviewed-safe` to make a demo look better, and never use chapter or episode numbers in a `scopeNote` claim you cannot verify.
   - `sources`: Non-empty array of supporting `LoreSourceReference` items.
 
 - **`relationships`** (`LorePackRelationship[]`)
@@ -53,7 +57,7 @@ Defined in `src/types/lorePack.ts`:
    - Universe ID consistency.
    - Supported relationship types.
    - Conflicting or malformed Wikidata Q-IDs.
-   - Valid spoiler metadata.
+   - Valid spoiler metadata (including the `scopeNote` rule for `reviewed-safe`).
 
 ---
 

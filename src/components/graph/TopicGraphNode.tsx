@@ -1,5 +1,12 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import { Check, Loader2, Minus, Plus, RefreshCw } from 'lucide-react';
+import {
+  Check,
+  Loader2,
+  Minus,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import type { TopicNodeData } from '../../types/graph';
 
 function getCategoryAccent(
@@ -33,6 +40,7 @@ export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
     expansionStatus = isExpanded ? 'expanded' : 'unexpanded',
     isNewlyAdded = false,
     isSpoilerHidden = false,
+    isReviewedSafe = false,
     onExpand,
   } = data;
 
@@ -84,9 +92,18 @@ export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
           <span className="truncate text-[10px] font-medium uppercase tracking-wider text-[#999BA5]">
             {displayCategory}
           </span>
+          {isReviewedSafe && !isSpoilerHidden && (
+            <span
+              title="Reviewed spoiler-safe"
+              className="inline-flex shrink-0 items-center text-emerald-300/80"
+            >
+              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+              <span className="sr-only">Reviewed spoiler-safe</span>
+            </span>
+          )}
         </div>
 
-        {!isCentral && canExpand && !isSpoilerHidden && (
+        {canExpand && !isSpoilerHidden && (
           <button
             type="button"
             onClick={(e) => {

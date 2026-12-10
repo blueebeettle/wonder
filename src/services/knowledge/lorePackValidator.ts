@@ -8,6 +8,7 @@ import {
 } from '../../types/lorePack.ts';
 
 const VALID_SPOILER_STATUSES = new Set([
+  'reviewed-safe',
   'unknown',
   'contains-spoilers',
   'explicitly-marked',
@@ -17,7 +18,12 @@ const SUPPORTED_REL_SET = new Set<string>(SUPPORTED_LORE_RELATIONSHIP_TYPES);
 
 function isValidSpoilerMetadata(meta?: LoreSpoilerMetadata): boolean {
   if (!meta || typeof meta !== 'object') return false;
-  return VALID_SPOILER_STATUSES.has(meta.status);
+  if (!VALID_SPOILER_STATUSES.has(meta.status)) return false;
+  // A reviewed-safe claim must say what was reviewed; a bare flag is not auditable and is rejected.
+  if (meta.status === 'reviewed-safe') {
+    return typeof meta.scopeNote === 'string' && meta.scopeNote.trim().length >= 20;
+  }
+  return true;
 }
 
 export function validateLorePack(pack: LorePack): LorePackValidationResult {

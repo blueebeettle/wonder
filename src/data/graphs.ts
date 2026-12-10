@@ -367,6 +367,13 @@ const BLACK_HOLES_GRAPH: KnowledgeGraphDataset = {
   },
 };
 
+/**
+ * `reviewed-safe` is only ever assigned by a maintainer review of the text shown for the entry. This note
+ * records what was reviewed so the status is auditable. It is deliberately narrow: premise-level facts only.
+ */
+const ONE_PIECE_PREMISE_REVIEW_NOTE =
+  'Reviewed during the Independent Browser QA Corrections stage: limited to series premise and setting (a pirate-adventure manga set on a sea called the Grand Line) with no plot developments, character fates or story reveals. Owner re-confirmation recommended.';
+
 const ONE_PIECE_GRAPH: KnowledgeGraphDataset = {
   rootTopicId: 'one-piece',
   mode: 'fictional',
@@ -376,6 +383,13 @@ const ONE_PIECE_GRAPH: KnowledgeGraphDataset = {
       title: 'One Piece',
       category: 'Core Topic',
       mode: 'fictional',
+      // The topic anchor is the real-world creative work; the characters/places inside it are in-universe.
+      classification: 'fictional-work',
+      spoilerStatus: 'reviewed-safe',
+      spoilerReviewNote: ONE_PIECE_PREMISE_REVIEW_NOTE,
+      // Replaces the (unreviewed) live Wikipedia summary while Cautious mode is active.
+      reviewedSummary:
+        'A Japanese manga series written and illustrated by Eiichiro Oda, following a crew of pirates who sail the Grand Line in search of a legendary treasure.',
       isCentral: true,
       summary:
         'Eiichiro Oda’s maritime epic set across a fractured oceanic world of charted islands, suppressed centuries, and competing dreams of freedom.',
@@ -386,6 +400,11 @@ const ONE_PIECE_GRAPH: KnowledgeGraphDataset = {
       title: 'Devil Fruits',
       category: 'Power System',
       mode: 'fictional',
+      classification: 'fictional-entity',
+      fictionalCategory: 'Ability',
+      universeName: 'One Piece universe',
+      spoilerStatus: 'reviewed-safe',
+      spoilerReviewNote: ONE_PIECE_PREMISE_REVIEW_NOTE,
       summary:
         'Mysterious fruits that grant permanent supernatural abilities at the cost of losing the ability to swim in the sea.',
       tags: ['Paramecia', 'Logia', 'Zoan'],
@@ -395,6 +414,9 @@ const ONE_PIECE_GRAPH: KnowledgeGraphDataset = {
       title: 'Haki',
       category: 'Power System',
       mode: 'fictional',
+      classification: 'fictional-entity',
+      fictionalCategory: 'Ability',
+      universeName: 'One Piece universe',
       summary:
         'A latent spiritual energy present in every living creature, manifested as heightened perception, spiritual armor, or overwhelming willpower.',
       tags: ['Willpower', 'Combat'],
@@ -404,15 +426,24 @@ const ONE_PIECE_GRAPH: KnowledgeGraphDataset = {
       title: 'Grand Line',
       category: 'Geography',
       mode: 'fictional',
+      classification: 'fictional-entity',
+      fictionalCategory: 'Location',
+      universeName: 'One Piece universe',
+      spoilerStatus: 'reviewed-safe',
+      spoilerReviewNote: ONE_PIECE_PREMISE_REVIEW_NOTE,
       summary:
         'The treacherous equatorial sea current bisecting the world, where erratic magnetic fields and extreme weather isolate island civilizations.',
-      tags: ['New World', 'Log Pose'],
+      // 'New World' was dropped from the tags during the spoiler review: it refers to a later part of the story.
+      tags: ['Log Pose'],
     },
     {
       id: 'world-government',
       title: 'World Government',
       category: 'Faction',
       mode: 'fictional',
+      classification: 'fictional-entity',
+      fictionalCategory: 'Faction',
+      universeName: 'One Piece universe',
       summary:
         'A centuries-old global coalition of over 170 nations that enforces order through the Marines and strictly forbids Void Century research.',
       tags: ['Mary Geoise', 'Marines'],
@@ -422,6 +453,9 @@ const ONE_PIECE_GRAPH: KnowledgeGraphDataset = {
       title: 'Yonko',
       category: 'Faction',
       mode: 'fictional',
+      classification: 'fictional-entity',
+      fictionalCategory: 'Faction',
+      universeName: 'One Piece universe',
       summary:
         'The Four Emperors of the Sea—dominant pirate captains whose territories and fleets rival the World Government’s own balance of power.',
       tags: ['Four Emperors', 'New World'],
@@ -431,6 +465,11 @@ const ONE_PIECE_GRAPH: KnowledgeGraphDataset = {
       title: 'Void Century',
       category: 'Lore',
       mode: 'fictional',
+      classification: 'fictional-entity',
+      fictionalCategory: 'Fictional Concept',
+      universeName: 'One Piece universe',
+      // Matches the lore pack, which marks the Void Century as a spoiler topic.
+      spoilerStatus: 'contains-spoilers',
       summary:
         'A blank, forbidden hundred-year gap in recorded history (800–900 years ago) tied to the fall of an ancient civilization.',
       tags: ['True History', 'Taboo'],
@@ -440,6 +479,9 @@ const ONE_PIECE_GRAPH: KnowledgeGraphDataset = {
       title: 'Straw Hat Pirates',
       category: 'Faction',
       mode: 'fictional',
+      classification: 'fictional-entity',
+      fictionalCategory: 'Faction',
+      universeName: 'One Piece universe',
       summary:
         'A small, fiercely loyal crew led by Monkey D. Luffy, sailing across the Grand Line in pursuit of the legendary treasure One Piece.',
       tags: ['Luffy', 'Thousand Sunny'],
@@ -451,42 +493,52 @@ const ONE_PIECE_GRAPH: KnowledgeGraphDataset = {
       source: 'one-piece',
       target: 'devil-fruits',
       label: 'shaped by',
+      perspective: 'in-universe',
+      spoilerStatus: 'reviewed-safe',
     },
     {
       id: 'e-op-haki',
       source: 'one-piece',
       target: 'haki',
       label: 'powered by',
+      perspective: 'in-universe',
     },
     {
       id: 'e-op-gl',
       source: 'one-piece',
       target: 'grand-line',
       label: 'set along',
+      perspective: 'in-universe',
+      spoilerStatus: 'reviewed-safe',
     },
     {
       id: 'e-op-wg',
       source: 'one-piece',
       target: 'world-government',
       label: 'ruled by',
+      perspective: 'in-universe',
     },
     {
       id: 'e-op-yonko',
       source: 'one-piece',
       target: 'yonko',
       label: 'contested by',
+      perspective: 'in-universe',
     },
     {
       id: 'e-op-vc',
       source: 'one-piece',
       target: 'void-century',
       label: 'anchored in',
+      perspective: 'in-universe',
+      spoilerStatus: 'contains-spoilers',
     },
     {
       id: 'e-op-sh',
       source: 'one-piece',
       target: 'straw-hat-pirates',
       label: 'followed through',
+      perspective: 'in-universe',
     },
   ],
   expansions: {
@@ -788,7 +840,7 @@ export function getGraphDatasetForTopic(topic: Topic): KnowledgeGraphDataset {
       mode: topic.mode,
       provenance: 'curated-local' as const,
       wikidataId: getVerifiedWikidataId(conn.id) ?? undefined,
-      summary: `${conn.title} — ${conn.relation} in the context of ${topic.title}.`,
+      summary: `Seed link from ${topic.title} (${conn.relation}). Select this node to load full details.`,
     })),
   ];
 

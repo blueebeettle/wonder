@@ -7,7 +7,7 @@ import type {
   ExplorationPerspective,
   FictionalEntityCategory,
 } from '../../types/knowledge.ts';
-import { matchesExplorationPerspective } from './universeResolver.ts';
+import { edgeMatchesPerspective } from './perspectiveResolver.ts';
 
 export type GraphCategoryFilter =
   | 'all'
@@ -88,6 +88,37 @@ export function getAvailableCategoryFilters(
   return ordered;
 }
 
+export interface ConnectedEntry {
+  node: GraphConceptNode;
+  relation: string;
+  edgeId: string;
+}
+
+/**
+ * "Connected in Graph" entries for a node. Callers pass the already-filtered (visible) nodes and edges so
+ * the list agrees exactly with the canvas, the inspection panel and the visible counts.
+ */
+export function buildConnectedEntries(
+  selectedNodeId: string,
+  visibleNodes: GraphConceptNode[],
+  visibleEdges: GraphRelationshipEdge[]
+): ConnectedEntry[] {
+  const nodeMap = new Map(visibleNodes.map((n) => [n.id, n]));
+  const entries: ConnectedEntry[] = [];
+  for (const edge of visibleEdges) {
+    const otherId =
+      edge.source === selectedNodeId
+        ? edge.target
+        : edge.target === selectedNodeId
+          ? edge.source
+          : null;
+    if (!otherId) continue;
+    const node = nodeMap.get(otherId);
+    if (node) entries.push({ node, relation: edge.label, edgeId: edge.id });
+  }
+  return entries;
+}
+
 export function filterGraphByPerspectiveAndCategory(params: {
   nodes: GraphConceptNode[];
   edges: GraphRelationshipEdge[];
@@ -108,16 +139,18 @@ export function filterGraphByPerspectiveAndCategory(params: {
     rootClassification,
   } = params;
 
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const perspectiveEdges =
     perspective === 'all'
       ? edges
       : edges.filter((edge) =>
-          matchesExplorationPerspective(
-            edge.propertyId,
+          edgeMatchesPerspective({
+            edge,
+            source: nodeById.get(edge.source),
+            target: nodeById.get(edge.target),
             perspective,
             rootClassification,
-            edge.perspective
-          )
+          })
         );
 
   const perspectiveNodeIds = new Set<string>([rootTopicId]);

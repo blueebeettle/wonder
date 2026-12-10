@@ -7,7 +7,10 @@ import {
   getAvailableCategoryFilters,
   getNodeCategoryBucket,
 } from '../src/services/knowledge/graphFilters.ts';
-import { areDescriptionsConflicting } from '../src/services/knowledge/knowledgeMerger.ts';
+import {
+  areDescriptionsConflicting,
+  detectStructuredClaimConflicts,
+} from '../src/services/knowledge/knowledgeMerger.ts';
 import { validateLorePack } from '../src/services/knowledge/lorePackValidator.ts';
 import {
   LocalLoreProvider,
@@ -30,23 +33,59 @@ test('verified canonical mappings are present and ambiguous entities remain loca
   assert.equal(aegis?.wikidataId, undefined);
 });
 
-test('areDescriptionsConflicting distinguishes complementary glosses from factual contradictions', () => {
-  // Complementary short Wikidata gloss vs fuller narrative summary
+test('complementary descriptions never raise heuristic conflicts; structured claims conflict only in same context', () => {
   assert.equal(
     areDescriptionsConflicting(
-      'Captain of the Straw Hat Pirates who seeks the legendary treasure One Piece.',
-      'fictional character from One Piece'
+      'Japanese manga series serialized since 1997.',
+      'Japanese anime television series since 1999.'
     ),
     false
   );
 
-  // Genuine year contradiction
+  // Same property + different continuities => NO conflict
   assert.equal(
-    areDescriptionsConflicting(
-      'Japanese manga series serialized since 1997.',
-      'Japanese manga series serialized since 2004.'
-    ),
-    true
+    detectStructuredClaimConflicts({
+      localClaims: [
+        {
+          propertyId: 'P571',
+          value: '1997',
+          continuity: 'Manga',
+          source: 'Manga Pack',
+        },
+      ],
+      remoteClaims: [
+        {
+          propertyId: 'P571',
+          value: '1999',
+          continuity: 'Anime',
+          source: 'Wikidata',
+        },
+      ],
+    }).length,
+    0
+  );
+
+  // Same property + same continuity + conflicting values => conflict recorded
+  assert.equal(
+    detectStructuredClaimConflicts({
+      localClaims: [
+        {
+          propertyId: 'P571',
+          value: '1997',
+          continuity: 'Manga',
+          source: 'Manga Pack',
+        },
+      ],
+      remoteClaims: [
+        {
+          propertyId: 'P571',
+          value: '1998',
+          continuity: 'Manga',
+          source: 'Wikidata',
+        },
+      ],
+    }).length,
+    1
   );
 });
 
