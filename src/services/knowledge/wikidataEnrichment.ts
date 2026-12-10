@@ -1,7 +1,8 @@
-import type { WikidataEnrichmentResult } from '../../types/knowledge';
-import { classifyWikidataEntity } from './classificationEngine';
-import { extractRelationships } from './relationshipExtractor';
-import { wikidataProvider } from './wikidataProvider';
+import type { WikidataEnrichmentResult } from '../../types/knowledge.ts';
+import { classifyWikidataEntity } from './classificationEngine.ts';
+import { extractRelationships } from './relationshipExtractor.ts';
+import { resolveFictionalUniverseAndMetadata } from './universeResolver.ts';
+import { wikidataProvider } from './wikidataProvider.ts';
 
 export async function enrichTopicWithWikidata(
   wikidataId: string,
@@ -26,6 +27,22 @@ export async function enrichTopicWithWikidata(
     partial = true;
   }
 
+  let fictionalMeta: WikidataEnrichmentResult['fictionalMeta'];
+  let universe: WikidataEnrichmentResult['universe'];
+
+  try {
+    const resolved = await resolveFictionalUniverseAndMetadata({
+      entity,
+      classification: classificationOutput.classification,
+      relationships,
+      signal,
+    });
+    fictionalMeta = resolved.fictionalMeta;
+    universe = resolved.universe;
+  } catch {
+    // Non-fatal: keep classification and relationships intact
+  }
+
   return {
     entity,
     classification: classificationOutput.classification,
@@ -33,6 +50,8 @@ export async function enrichTopicWithWikidata(
     classificationLabel: classificationOutput.classificationLabel,
     classificationNote: classificationOutput.classificationNote,
     relationships,
+    fictionalMeta,
+    universe,
     partial,
   };
 }

@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  CanonStatus,
   ContentMode,
   KnowledgeTopic,
   WikidataEnrichmentResult,
@@ -63,6 +64,14 @@ interface TopicInfoPanelProps {
   onRetryLazyNodeDetails?: (nodeId: string) => void;
   onClose: () => void;
   scrollPositionsRef?: React.MutableRefObject<Map<string, number>>;
+}
+
+function formatCanonLabel(status: CanonStatus): string {
+  if (status === 'canon') return 'Canon';
+  if (status === 'adaptation-specific') return 'Adaptation-specific';
+  if (status === 'non-canon') return 'Non-canon';
+  if (status === 'interpretive') return 'Interpretive (Myth/Tradition)';
+  return 'Unknown';
 }
 
 function getModeBadge(mode: ContentMode, customLabel?: string) {
@@ -276,7 +285,12 @@ export function TopicInfoPanel({
   }
 
   const isRetrievedRoot =
-    Boolean(knowledgeTopic) && selectedNode.id === knowledgeTopic?.id;
+    Boolean(knowledgeTopic) &&
+    (selectedNode.id === knowledgeTopic?.id ||
+      Boolean(
+        knowledgeTopic?.wikidataId &&
+          selectedNode.id === knowledgeTopic.wikidataId
+      ));
   const enrichment = isRetrievedRoot ? wikidataState?.data : null;
 
   const isLazyReady =
@@ -536,6 +550,51 @@ export function TopicInfoPanel({
               <p className="text-[11px] text-amber-300/90">{expansionError}</p>
             )}
           </div>
+        )}
+
+        {/* Fictional Universe & Continuity Metadata */}
+        {isRetrievedRoot && enrichment?.fictionalMeta && (
+          <section
+            aria-label="Universe and continuity"
+            className="rounded-xl border border-[#8B7CF6]/25 bg-[#181B25] p-3.5 text-xs space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-[#F2EFE9]">
+                Universe & Continuity
+              </span>
+              <span className="rounded-full bg-[#8B7CF6]/15 px-2 py-0.5 text-[10px] font-medium text-[#A89CF8]">
+                {enrichment.fictionalMeta.category}
+              </span>
+            </div>
+
+            <div className="space-y-1.5 text-[#9CA3AF]">
+              <p>
+                Universe:{' '}
+                <span className="text-[#F2EFE9]">
+                  {enrichment.universe?.name ?? 'Unknown'}
+                </span>
+              </p>
+              {enrichment.universe?.description && (
+                <p className="text-[11px] leading-relaxed text-[#6B7280]">
+                  {enrichment.universe.description}
+                </p>
+              )}
+              <p>
+                Continuity:{' '}
+                <span className="text-[#F2EFE9]">
+                  {formatCanonLabel(enrichment.fictionalMeta.canonStatus)}
+                </span>
+              </p>
+              {enrichment.fictionalMeta.adaptationContext && (
+                <p className="text-[11px] text-[#9CA3AF]">
+                  {enrichment.fictionalMeta.adaptationContext}
+                </p>
+              )}
+              <p className="text-[10px] text-[#6B7280]">
+                Spoiler status: Unverified (may contain plot details)
+              </p>
+            </div>
+          </section>
         )}
 
         {/* Structured Knowledge (Wikidata) */}

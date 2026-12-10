@@ -12,6 +12,54 @@ export type EntityClassification =
 
 export type ContentProvenance = 'curated-local' | 'wikipedia' | 'wikidata';
 
+export type FictionalEntityCategory =
+  | 'Character'
+  | 'Location'
+  | 'Faction'
+  | 'Species'
+  | 'Artifact'
+  | 'Ability'
+  | 'Event'
+  | 'Mythological Entity'
+  | 'Fictional Concept'
+  | 'Creative Work'
+  | 'Unknown';
+
+export type CanonStatus =
+  | 'canon'
+  | 'adaptation-specific'
+  | 'non-canon'
+  | 'interpretive'
+  | 'unknown';
+
+export type ExplorationPerspective =
+  | 'all'
+  | 'real-world'
+  | 'in-universe'
+  | 'mythological';
+
+export type SpoilerStatus = 'unknown' | 'contains-spoilers' | 'explicitly-marked';
+
+export interface FictionalUniverse {
+  id: string;
+  name: string;
+  description: string;
+  relatedWorks: string[];
+  sources: KnowledgeSource[];
+  wikidataId?: string;
+  isMythologicalTradition?: boolean;
+}
+
+export interface FictionalEntityMetadata {
+  universeId?: string;
+  universeName?: string;
+  category: FictionalEntityCategory;
+  canonStatus: CanonStatus;
+  adaptationContext?: string;
+  provenance: KnowledgeSource;
+  spoilerStatus: SpoilerStatus;
+}
+
 export interface KnowledgeThumbnail {
   url: string;
   width?: number;
@@ -122,5 +170,7 @@ export interface WikidataEnrichmentResult {
   classificationLabel: string;
   classificationNote: string;
   relationships: KnowledgeRelationship[];
+  fictionalMeta?: FictionalEntityMetadata;
+  universe?: FictionalUniverse;
   partial: boolean;
 }

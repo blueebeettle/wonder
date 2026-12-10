@@ -85,10 +85,21 @@ export function HomePage() {
     recordExploration({
       topicId: result.id,
       title: result.title,
-      category: 'Wikipedia',
-      mode: 'real-world',
+      category:
+        result.provider === 'local-curated'
+          ? 'Curated'
+          : mode === 'fictional'
+            ? 'Wikipedia (Fictional Search)'
+            : 'Wikipedia',
+      mode,
     });
-    navigate(`/explore?topic=${encodeURIComponent(result.id)}`);
+    if (result.provider === 'local-curated') {
+      navigate(`/explore?topic=${encodeURIComponent(result.id)}`);
+    } else {
+      navigate(
+        `/explore?topic=${encodeURIComponent(result.id)}&mode=${encodeURIComponent(mode)}`
+      );
+    }
   };
 
   // Close suggestions when clicking outside
@@ -105,11 +116,11 @@ export function HomePage() {
     return () => document.removeEventListener('mousedown', handlePointerDown);
   }, []);
 
-  // Debounced Wikipedia search in Real World mode
+  // Debounced Wikipedia search in both Real World and Fictional Worlds modes
   useEffect(() => {
     const trimmed = query.trim();
 
-    if (mode !== 'real-world' || trimmed.length < 2) {
+    if (trimmed.length < 2) {
       return;
     }
 
@@ -121,18 +132,36 @@ export function HomePage() {
       setSearchError(null);
       setSuggestionsOpen(true);
 
+      const curatedMatches: KnowledgeSearchResult[] =
+        mode === 'fictional'
+          ? SAMPLE_TOPICS.filter(
+              (t) =>
+                t.mode === 'fictional' &&
+                (t.title.toLowerCase().includes(trimmed.toLowerCase()) ||
+                  t.tags.some((tag) =>
+                    tag.toLowerCase().includes(trimmed.toLowerCase())
+                  ))
+            ).map((t) => ({
+              id: t.id,
+              title: t.title,
+              description: `${t.category} · Offline curated graph`,
+              provider: 'local-curated' as const,
+            }))
+          : [];
+
       try {
-        const results = await wikipediaProvider.searchTopics(trimmed, {
+        const wikiResults = await wikipediaProvider.searchTopics(trimmed, {
           limit: 5,
           signal: controller.signal,
-          mode: 'real-world',
+          mode,
         });
 
         if (controller.signal.aborted || requestSeq !== requestSeqRef.current) {
           return;
         }
 
-        setSuggestions(results);
+        const merged = [...curatedMatches, ...wikiResults].slice(0, 6);
+        setSuggestions(merged);
         setActiveIndex(-1);
       } catch (error) {
         if (
@@ -143,12 +172,18 @@ export function HomePage() {
           return;
         }
 
-        const message =
-          error instanceof Error
-            ? error.message
-            : 'Unable to search Wikipedia right now.';
-        setSearchError(message);
-        setSuggestions([]);
+        if (curatedMatches.length > 0) {
+          // Offline fallback: preserve curated fictional suggestions
+          setSuggestions(curatedMatches);
+          setSearchError(null);
+        } else {
+          const message =
+            error instanceof Error
+              ? error.message
+              : 'Unable to search Wikipedia right now.';
+          setSearchError(message);
+          setSuggestions([]);
+        }
       } finally {
         if (!controller.signal.aborted && requestSeq === requestSeqRef.current) {
           setIsSearching(false);
@@ -184,7 +219,6 @@ export function HomePage() {
     const normalized = trimmed.toLowerCase();
 
     if (
-      mode === 'real-world' &&
       suggestionsOpen &&
       activeIndex >= 0 &&
       suggestions[activeIndex]
@@ -208,20 +242,14 @@ export function HomePage() {
         return;
       }
 
-      if (mode === 'real-world') {
-        if (suggestions.length > 0) {
-          openSearchResult(suggestions[0]);
-          return;
-        }
-        setSuggestionsOpen(false);
-        navigate(
-          `/explore?q=${encodeURIComponent(trimmed)}&mode=real-world`
-        );
+      if (suggestions.length > 0) {
+        openSearchResult(suggestions[0]);
         return;
       }
-
-      // Fictional mode stays scoped to curated sample worlds
-      navigate(`/explore?q=${encodeURIComponent(trimmed)}&mode=fictional`);
+      setSuggestionsOpen(false);
+      navigate(
+        `/explore?q=${encodeURIComponent(trimmed)}&mode=${encodeURIComponent(mode)}`
+      );
       return;
     }
 
@@ -231,8 +259,6 @@ export function HomePage() {
   };
 
   const handleInputKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (mode !== 'real-world') return;
-
     if (e.key === 'Escape') {
       setSuggestionsOpen(false);
       setActiveIndex(-1);
@@ -262,8 +288,7 @@ export function HomePage() {
     openCuratedTopic(randomTopic);
   };
 
-  const showSuggestions =
-    mode === 'real-world' && suggestionsOpen && query.trim().length >= 2;
+  const showSuggestions = suggestionsOpen && query.trim().length >= 2;
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
@@ -311,10 +336,6 @@ export function HomePage() {
               onClick={() => {
                 setMode('fictional');
                 setSuggestionsOpen(false);
-                setSuggestions([]);
-                setIsSearching(false);
-                setSearchError(null);
-                setActiveIndex(-1);
               }}
               className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-medium transition-all sm:text-sm ${
                 mode === 'fictional'
@@ -339,7 +360,7 @@ export function HomePage() {
                 onChange={(e) => {
                   const next = e.target.value;
                   setQuery(next);
-                  if (mode === 'real-world' && next.trim().length >= 2) {
+                  if (next.trim().length >= 2) {
                     setIsSearching(true);
                     setSearchError(null);
                     setSuggestionsOpen(true);
@@ -353,7 +374,6 @@ export function HomePage() {
                 }}
                 onFocus={() => {
                   if (
-                    mode === 'real-world' &&
                     query.trim().length >= 2 &&
                     (suggestions.length > 0 || searchError)
                   ) {
@@ -372,7 +392,7 @@ export function HomePage() {
                 placeholder={
                   mode === 'real-world'
                     ? 'Search any real-world topic on Wikipedia—Roman Empire, Alan Turing...'
-                    : 'Search curated fictional worlds—One Piece, Greek Mythology...'
+                    : 'Search fictional worlds, characters, or myths—Gandalf, Naruto, Zeus...'
                 }
                 aria-label="Search topics"
                 className="w-full bg-transparent px-3.5 py-2.5 text-sm text-[#F2EFE9] placeholder-[#6B7280] focus:outline-none sm:text-base"

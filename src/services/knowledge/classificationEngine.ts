@@ -19,10 +19,17 @@ const FICTIONAL_ENTITY_QIDS = new Set([
   'Q80447738', // manga character
   'Q15773317', // television character
   'Q16510064', // literary character
+  'Q3658341', // literary character
   'Q559618', // fictional universe
   'Q3895768', // fictional location
+  'Q1439972', // fictional country
+  'Q20671645', // fictional planet
+  'Q1779104', // fictional school
   'Q14623646', // fictional organization
+  'Q18151994', // fictional group of characters
   'Q21070568', // human who may be fictional
+  'Q21192427', // fictional species
+  'Q2374351', // fictional object
 ]);
 
 const MYTHOLOGICAL_QIDS = new Set([

@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   Info,
   Loader2,
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
+  X,
 } from 'lucide-react';
 import { KnowledgeGraphCanvas } from '../components/graph/KnowledgeGraphCanvas';
 import {
@@ -24,6 +26,7 @@ import {
 } from '../services/knowledge/graphAdapter';
 import { KnowledgeProviderError } from '../services/knowledge/KnowledgeProvider';
 import { enrichTopicWithWikidata } from '../services/knowledge/wikidataEnrichment';
+import { matchesExplorationPerspective } from '../services/knowledge/universeResolver';
 import { wikidataProvider } from '../services/knowledge/wikidataProvider';
 import { wikipediaProvider } from '../services/knowledge/wikipediaProvider';
 import type { DiscoveryMode } from '../types/discovery';
@@ -35,6 +38,7 @@ import type {
 } from '../types/graph';
 import type {
   ContentMode,
+  ExplorationPerspective,
   KnowledgeTopic,
   WikidataEnrichmentResult,
 } from '../types/knowledge';
@@ -115,6 +119,8 @@ function ExploreWorkspace({
   const [expansionErrors, setExpansionErrors] = useState<
     Record<string, string>
   >({});
+  const [perspective, setPerspective] = useState<ExplorationPerspective>('all');
+  const [spoilerDismissed, setSpoilerDismissed] = useState(false);
 
   const [lazyNodeDetails, setLazyNodeDetails] =
     useState<LazyNodeDetailsState | null>(null);
@@ -395,6 +401,62 @@ function ExploreWorkspace({
     return entries;
   }, [conceptNodes, relationshipEdges, selectedNode.id]);
 
+  const showPerspectiveSelector = useMemo(() => {
+    const cls = wikidataState.data?.classification;
+    return (
+      headerMode === 'fictional' ||
+      cls === 'fictional-entity' ||
+      cls === 'fictional-work' ||
+      cls === 'mythological'
+    );
+  }, [headerMode, wikidataState.data?.classification]);
+
+  const showSpoilerNotice = useMemo(() => {
+    if (spoilerDismissed) return false;
+    const cls = wikidataState.data?.classification;
+    return (
+      cls === 'fictional-entity' ||
+      cls === 'fictional-work' ||
+      (headerMode === 'fictional' && Boolean(knowledgeTopic))
+    );
+  }, [spoilerDismissed, wikidataState.data?.classification, headerMode, knowledgeTopic]);
+
+  const visibleEdges = useMemo(() => {
+    if (!showPerspectiveSelector || perspective === 'all') {
+      return relationshipEdges;
+    }
+    return relationshipEdges.filter((edge) =>
+      matchesExplorationPerspective(
+        edge.propertyId,
+        perspective,
+        wikidataState.data?.classification
+      )
+    );
+  }, [
+    showPerspectiveSelector,
+    perspective,
+    relationshipEdges,
+    wikidataState.data?.classification,
+  ]);
+
+  const visibleNodes = useMemo(() => {
+    if (!showPerspectiveSelector || perspective === 'all') {
+      return conceptNodes;
+    }
+    const connectedIds = new Set<string>([dataset.rootTopicId]);
+    for (const edge of visibleEdges) {
+      connectedIds.add(edge.source);
+      connectedIds.add(edge.target);
+    }
+    return conceptNodes.filter((n) => connectedIds.has(n.id));
+  }, [
+    showPerspectiveSelector,
+    perspective,
+    conceptNodes,
+    visibleEdges,
+    dataset.rootTopicId,
+  ]);
+
   const badge = getHeaderBadge(headerMode, headerModeLabel);
   const graphLimitReached =
     conceptNodes.length >= DEFAULT_GRAPH_LIMITS.hardMaxNodes;
@@ -480,19 +542,78 @@ function ExploreWorkspace({
           ))}
         </div>
 
-        {(graphLimitReached || softWarningReached || noticeText) && (
-          <p className="flex items-center gap-1.5 text-xs text-[#9CA3AF]">
-            <Info className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
-            <span>
-              {graphLimitReached
-                ? `Graph safety limit reached (${DEFAULT_GRAPH_LIMITS.hardMaxNodes} nodes). Reset graph to explore a new branch.`
-                : softWarningReached
-                  ? `Large graph (${conceptNodes.length}/${DEFAULT_GRAPH_LIMITS.hardMaxNodes} nodes).`
-                  : noticeText}
-            </span>
-          </p>
+        {(showPerspectiveSelector ||
+          graphLimitReached ||
+          softWarningReached ||
+          noticeText) && (
+          <div className="flex flex-wrap items-center gap-3">
+            {showPerspectiveSelector && (
+              <div
+                role="group"
+                aria-label="Exploration perspective"
+                className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15181E] p-0.5"
+              >
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'real-world', label: 'Real-World' },
+                    { id: 'in-universe', label: 'In-Universe' },
+                    { id: 'mythological', label: 'Mythological' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setPerspective(item.id)}
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                      perspective === item.id
+                        ? 'bg-[#212631] text-[#F2EFE9]'
+                        : 'text-[#9CA3AF] hover:text-[#F2EFE9]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {(graphLimitReached || softWarningReached || noticeText) && (
+              <p className="flex items-center gap-1.5 text-xs text-[#9CA3AF]">
+                <Info className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
+                <span>
+                  {graphLimitReached
+                    ? `Graph safety limit reached (${DEFAULT_GRAPH_LIMITS.hardMaxNodes} nodes). Reset graph to explore a new branch.`
+                    : softWarningReached
+                      ? `Large graph (${conceptNodes.length}/${DEFAULT_GRAPH_LIMITS.hardMaxNodes} nodes).`
+                      : noticeText}
+                </span>
+              </p>
+            )}
+          </div>
         )}
       </div>
+
+      {/* General Spoiler Notice (when spoiler metadata is incomplete) */}
+      {showSpoilerNotice && (
+        <div className="flex items-center justify-between gap-3 border-b border-amber-400/20 bg-amber-400/[0.06] px-4 py-2 text-xs text-amber-200 sm:px-6">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span>
+              Spoiler notice: Fictional summaries and relationships may contain
+              plot details. Chapter- or episode-level filtering is not yet
+              available.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSpoilerDismissed(true)}
+            aria-label="Dismiss spoiler notice"
+            className="rounded p-1 text-amber-200/80 hover:bg-amber-400/10 hover:text-amber-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Main split workspace */}
       <div className="relative flex flex-1 overflow-hidden">
@@ -532,8 +653,8 @@ function ExploreWorkspace({
 
           <KnowledgeGraphCanvas
             dataset={dataset}
-            conceptNodes={conceptNodes}
-            relationshipEdges={relationshipEdges}
+            conceptNodes={visibleNodes}
+            relationshipEdges={visibleEdges}
             selectedNodeId={selectedNodeId}
             selectedEdgeId={selectedEdgeId}
             expandedNodeIds={expandedNodeIds}
@@ -600,8 +721,7 @@ export function ExplorePage() {
   }>({ completedKey: null, data: null, error: null });
 
   const isWikiTopicParam = Boolean(topicParam?.startsWith('wiki:'));
-  const isRemoteQuery =
-    !topicParam && Boolean(queryParam) && modeParam !== 'fictional';
+  const isRemoteQuery = !topicParam && Boolean(queryParam);
 
   const remoteRequestKey = isWikiTopicParam
     ? `id:${topicParam}:${retryTick}`

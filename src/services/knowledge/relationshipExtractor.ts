@@ -29,21 +29,43 @@ const BASE_PROPERTY_PRIORITIES: Record<string, number> = {
   P61: 85, // discoverer or inventor
   P112: 78, // founded by
   P800: 84, // notable work
+  P463: 82, // member of
+  P840: 84, // narrative location
+  P674: 86, // characters
+  P179: 84, // part of the series
+  P144: 82, // based on
+  P1074: 76, // fictional analog of
+  P22: 74, // father
+  P25: 74, // mother
+  P26: 74, // spouse
+  P40: 72, // child
+  P3373: 72, // sibling
 };
 
 const FICTIONAL_PROPERTY_BOOST: Record<string, number> = {
-  P1080: 15,
-  P1441: 15,
+  P1080: 16,
+  P1441: 16,
+  P463: 14,
+  P840: 14,
   P170: 12,
   P50: 12,
   P136: 10,
+  P106: 8,
+  P22: 8,
+  P25: 8,
+  P26: 8,
+  P1074: 8,
 };
 
 const WORK_PROPERTY_BOOST: Record<string, number> = {
   P50: 15,
   P170: 15,
+  P674: 14,
+  P840: 14,
+  P179: 12,
   P136: 12,
   P921: 10,
+  P144: 10,
   P495: 8,
 };
 
