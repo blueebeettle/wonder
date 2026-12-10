@@ -24,7 +24,13 @@ import {
   DEFAULT_GRAPH_LIMITS,
   mergeRelationshipsIntoGraph,
 } from '../services/knowledge/graphAdapter';
+import { buildRelationshipEdgeId } from '../services/knowledge/graphIdentity';
+import { mergeLoreAndWikimediaKnowledge } from '../services/knowledge/knowledgeMerger';
 import { KnowledgeProviderError } from '../services/knowledge/KnowledgeProvider';
+import {
+  localLoreProvider,
+  type LoreResolvedBundle,
+} from '../services/knowledge/localLoreProvider';
 import { enrichTopicWithWikidata } from '../services/knowledge/wikidataEnrichment';
 import { matchesExplorationPerspective } from '../services/knowledge/universeResolver';
 import { wikidataProvider } from '../services/knowledge/wikidataProvider';
@@ -247,7 +253,14 @@ function ExploreWorkspace({
         return;
       }
 
-      if (!allowDynamicExpansion || !/^Q[1-9]\d*$/.test(nodeId)) return;
+      if (!allowDynamicExpansion) return;
+
+      const targetNode = nodesRef.current.find((n) => n.id === nodeId);
+      const isWikidataNode = /^Q[1-9]\d*$/.test(nodeId);
+      const isLoreNode =
+        nodeId.startsWith('lore:') || Boolean(targetNode?.loreEntityId);
+
+      if (!isWikidataNode && !isLoreNode) return;
 
       const currentStatus = nodeExpansionStatusMap[nodeId] ?? 'unexpanded';
       if (
@@ -270,35 +283,124 @@ function ExploreWorkspace({
       });
 
       try {
-        const enrichment = await enrichTopicWithWikidata(nodeId);
-        const merged = mergeRelationshipsIntoGraph({
-          currentNodes: nodesRef.current,
-          currentEdges: edgesRef.current,
-          sourceNodeId: nodeId,
-          relationships: enrichment.relationships,
-          maxNewNodes: DEFAULT_GRAPH_LIMITS.perExpansion,
-          limits: DEFAULT_GRAPH_LIMITS,
-        });
+        let workingNodes = [...nodesRef.current];
+        let workingEdges = [...edgesRef.current];
+        let totalAdded = 0;
+
+        // 1. Check local lore pack expansion first (works 100% offline)
+        const loreLookupId = targetNode?.loreEntityId ?? nodeId;
+        const loreBundle = await localLoreProvider
+          .resolveEntityBundle(loreLookupId)
+          .catch(() => null);
+
+        if (loreBundle && loreBundle.relationships.length > 0) {
+          const existingIds = new Set(workingNodes.map((n) => n.id));
+          const existingEdgeIds = new Set(workingEdges.map((e) => e.id));
+          let loreAddedForNode = 0;
+
+          for (const item of loreBundle.relationships) {
+            const targetId =
+              item.targetEntity.wikidataId ??
+              `lore:${loreBundle.pack.metadata.packId}:${item.targetEntity.id}`;
+            if (targetId === nodeId) continue;
+
+            if (!existingIds.has(targetId)) {
+              if (loreAddedForNode >= DEFAULT_GRAPH_LIMITS.perExpansion) continue;
+              if (workingNodes.length >= DEFAULT_GRAPH_LIMITS.hardMaxNodes) break;
+
+              workingNodes.push({
+                id: targetId,
+                title: item.targetEntity.name,
+                category: item.targetEntity.category,
+                summary: item.targetEntity.description,
+                mode:
+                  item.targetEntity.category === 'Creative Work'
+                    ? 'real-world'
+                    : 'fictional',
+                fictionalCategory: item.targetEntity.category,
+                canonStatus: item.targetEntity.canonStatus,
+                continuity: item.targetEntity.continuity,
+                universeName: loreBundle.universe.name,
+                provenance: 'lore-pack',
+                wikidataId: item.targetEntity.wikidataId,
+                loreEntityId: `lore:${loreBundle.pack.metadata.packId}:${item.targetEntity.id}`,
+                source: item.relationship.provenance,
+                loreSource: item.relationship.provenance,
+              });
+              existingIds.add(targetId);
+              loreAddedForNode += 1;
+              totalAdded += 1;
+            }
+
+            const edgeId = buildRelationshipEdgeId({
+              sourceId: nodeId,
+              propertyId: item.relationship.propertyId,
+              targetId,
+            });
+            if (!existingEdgeIds.has(edgeId)) {
+              workingEdges.push({
+                id: edgeId,
+                source: nodeId,
+                target: targetId,
+                label: item.relationship.label,
+                propertyId: item.relationship.propertyId,
+                perspective: item.perspective,
+                continuity: item.continuity,
+                statementId: item.relationship.statementId,
+                qualifiers: item.relationship.qualifiers,
+                provenance: item.relationship.provenance,
+              });
+              existingEdgeIds.add(edgeId);
+              totalAdded += 1;
+            }
+          }
+        }
+
+        // 2. Enrich with Wikidata relationships when node has a Q-ID
+        const wikidataId = targetNode?.wikidataId ?? (isWikidataNode ? nodeId : null);
+        if (wikidataId) {
+          try {
+            const enrichment = await enrichTopicWithWikidata(wikidataId);
+            const remainingBudget = Math.max(
+              0,
+              DEFAULT_GRAPH_LIMITS.perExpansion - totalAdded
+            );
+            const merged = mergeRelationshipsIntoGraph({
+              currentNodes: workingNodes,
+              currentEdges: workingEdges,
+              sourceNodeId: nodeId,
+              relationships: enrichment.relationships,
+              maxNewNodes: remainingBudget,
+              limits: DEFAULT_GRAPH_LIMITS,
+            });
+
+            workingNodes = merged.nodes.map((n) =>
+              n.id === nodeId
+                ? {
+                    ...n,
+                    mode: enrichment.contentMode,
+                    classification: enrichment.classification,
+                    category: n.loreSource
+                      ? n.category
+                      : enrichment.classificationLabel,
+                  }
+                : n
+            );
+            workingEdges = merged.edges;
+            totalAdded += merged.addedNodeCount + merged.addedEdgeCount;
+          } catch (wikiErr) {
+            // If local lore already expanded nodes, succeed gracefully offline
+            if (totalAdded === 0) {
+              throw wikiErr;
+            }
+          }
+        }
 
         setLastExpandedNodeId(nodeId);
-        setConceptNodes(merged.nodes);
-        setRelationshipEdges(merged.edges);
+        setConceptNodes(workingNodes);
+        setRelationshipEdges(workingEdges);
 
-        // Enrich node metadata with its Wikidata classification
-        setConceptNodes((prev) =>
-          prev.map((n) =>
-            n.id === nodeId
-              ? {
-                  ...n,
-                  mode: enrichment.contentMode,
-                  classification: enrichment.classification,
-                  category: enrichment.classificationLabel,
-                }
-              : n
-          )
-        );
-
-        if (merged.exhausted) {
+        if (totalAdded === 0) {
           setNodeExpansionStatusMap((prev) => ({
             ...prev,
             [nodeId]: 'exhausted',
@@ -429,7 +531,8 @@ function ExploreWorkspace({
       matchesExplorationPerspective(
         edge.propertyId,
         perspective,
-        wikidataState.data?.classification
+        wikidataState.data?.classification,
+        edge.perspective
       )
     );
   }, [
@@ -499,7 +602,7 @@ function ExploreWorkspace({
 
         <div className="flex items-center gap-2">
           <span className="hidden text-xs text-[#6B7280] sm:inline">
-            {conceptNodes.length} nodes · Double-click or + to expand
+            {visibleNodes.length} nodes · Double-click or + to expand
           </span>
 
           <button
@@ -720,6 +823,12 @@ export function ExplorePage() {
     error: string | null;
   }>({ completedKey: null, data: null, error: null });
 
+  const [loreBundleState, setLoreBundleState] = useState<{
+    key: string | null;
+    bundle: LoreResolvedBundle | null;
+  }>({ key: null, bundle: null });
+
+  const isLoreTopicParam = Boolean(topicParam?.startsWith('lore:'));
   const isWikiTopicParam = Boolean(topicParam?.startsWith('wiki:'));
   const isRemoteQuery = !topicParam && Boolean(queryParam);
 
@@ -813,13 +922,47 @@ export function ExplorePage() {
   const usingRetrievedTopic =
     (isWikiTopicParam || isRemoteQuery) && retrievedTopic !== null;
 
-  const activeWikidataId =
-    usingRetrievedTopic && retrievedTopic?.wikidataId
+  const loreLookupKey = isLoreTopicParam
+    ? topicParam
+    : usingRetrievedTopic && retrievedTopic?.wikidataId
       ? retrievedTopic.wikidataId
       : null;
 
+  useEffect(() => {
+    if (!loreLookupKey) return;
+    let cancelled = false;
+
+    localLoreProvider
+      .resolveEntityBundle(loreLookupKey)
+      .then((bundle) => {
+        if (!cancelled) {
+          setLoreBundleState({ key: loreLookupKey, bundle });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoreBundleState({ key: loreLookupKey, bundle: null });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loreLookupKey]);
+
+  const activeLoreBundle =
+    loreLookupKey && loreBundleState.key === loreLookupKey
+      ? loreBundleState.bundle
+      : null;
+
+  const activeWikidataId =
+    activeLoreBundle?.entity.wikidataId ??
+    (usingRetrievedTopic && retrievedTopic?.wikidataId
+      ? retrievedTopic.wikidataId
+      : null);
+
   const wikidataRequestKey = activeWikidataId
-    ? `${retrievedTopic?.id}:${activeWikidataId}`
+    ? `${activeLoreBundle?.topic.id ?? retrievedTopic?.id}:${activeWikidataId}`
     : null;
 
   useEffect(() => {
@@ -860,7 +1003,7 @@ export function ExplorePage() {
   }, [activeWikidataId, wikidataRequestKey]);
 
   const wikidataState: WikidataPanelState = useMemo(() => {
-    if (!usingRetrievedTopic) {
+    if (!usingRetrievedTopic && !activeLoreBundle) {
       return { status: 'idle', data: null, error: null };
     }
     if (!activeWikidataId) {
@@ -875,19 +1018,30 @@ export function ExplorePage() {
     return { status: 'ready', data: wikidataResultState.data, error: null };
   }, [
     usingRetrievedTopic,
+    activeLoreBundle,
     activeWikidataId,
     wikidataRequestKey,
     wikidataResultState,
   ]);
 
   const activeEnrichment =
-    usingRetrievedTopic &&
+    (usingRetrievedTopic || Boolean(activeLoreBundle)) &&
     wikidataState.status === 'ready' &&
     wikidataState.data?.entity.id === activeWikidataId
       ? wikidataState.data
       : null;
 
+  const usingDynamicOrLore = usingRetrievedTopic || Boolean(activeLoreBundle);
+
   const activeDataset = useMemo(() => {
+    if (activeLoreBundle) {
+      return mergeLoreAndWikimediaKnowledge({
+        loreBundle: activeLoreBundle,
+        wikiTopic: usingRetrievedTopic ? retrievedTopic : null,
+        wikidataEnrichment: activeEnrichment,
+        limits: DEFAULT_GRAPH_LIMITS,
+      }).dataset;
+    }
     if (usingRetrievedTopic && retrievedTopic) {
       return buildInitialDynamicGraphDataset(
         retrievedTopic,
@@ -897,6 +1051,7 @@ export function ExplorePage() {
     }
     return getGraphDatasetForTopic(curatedResolution.topic);
   }, [
+    activeLoreBundle,
     usingRetrievedTopic,
     retrievedTopic,
     activeEnrichment,
@@ -1007,22 +1162,29 @@ export function ExplorePage() {
     noticeText = `No curated fictional world matched “${queryParam}”. Showing ${curatedResolution.topic.title}.`;
   }
 
+  const curatedFallback = curatedResolution.topic;
   const headerTitle =
     usingRetrievedTopic && retrievedTopic
       ? retrievedTopic.title
-      : curatedResolution.topic.title;
+      : activeLoreBundle
+        ? activeLoreBundle.entity.name
+        : curatedFallback.title;
   const headerMode: ContentMode =
-    usingRetrievedTopic && activeEnrichment
+    usingDynamicOrLore && activeEnrichment
       ? activeEnrichment.contentMode
-      : usingRetrievedTopic && retrievedTopic
-        ? retrievedTopic.mode
-        : curatedResolution.topic.mode;
+      : activeLoreBundle
+        ? activeLoreBundle.topic.mode
+        : usingRetrievedTopic && retrievedTopic
+          ? retrievedTopic.mode
+          : curatedFallback.mode;
   const headerModeLabel =
-    usingRetrievedTopic && activeEnrichment
+    usingDynamicOrLore && activeEnrichment
       ? activeEnrichment.classificationLabel
-      : undefined;
+      : activeLoreBundle
+        ? activeLoreBundle.entity.category
+        : undefined;
 
-  const workspaceKey = `${activeDataset.rootTopicId}:${activeEnrichment ? 'enriched' : 'base'}`;
+  const workspaceKey = `${activeDataset.rootTopicId}:${activeEnrichment ? 'enriched' : 'base'}:${activeLoreBundle ? 'lore' : 'nolore'}`;
 
   return (
     <ExploreWorkspace
@@ -1031,11 +1193,17 @@ export function ExplorePage() {
       headerMode={headerMode}
       headerModeLabel={headerModeLabel}
       dataset={activeDataset}
-      knowledgeTopic={usingRetrievedTopic ? retrievedTopic : null}
+      knowledgeTopic={
+        usingRetrievedTopic
+          ? retrievedTopic
+          : activeLoreBundle
+            ? activeLoreBundle.topic
+            : null
+      }
       wikidataState={wikidataState}
-      allowDynamicExpansion={usingRetrievedTopic}
+      allowDynamicExpansion={usingDynamicOrLore}
       activeCuratedId={
-        usingRetrievedTopic ? null : curatedResolution.topic.id
+        usingDynamicOrLore ? null : curatedFallback.id
       }
       noticeText={noticeText}
       isLoading={isLoading}

@@ -1,5 +1,10 @@
-import type { DiscoveryMode } from '../../types/discovery';
-import type { KnowledgeSearchResult, KnowledgeTopic } from '../../types/knowledge';
+import type { DiscoveryMode } from '../../types/discovery.ts';
+import type {
+  FictionalUniverse,
+  KnowledgeRelationship,
+  KnowledgeSearchResult,
+  KnowledgeTopic,
+} from '../../types/knowledge.ts';
 
 export type KnowledgeErrorCode =
   | 'OFFLINE'
@@ -8,7 +13,8 @@ export type KnowledgeErrorCode =
   | 'HTTP_ERROR'
   | 'INVALID_RESPONSE'
   | 'NOT_FOUND'
-  | 'ABORTED';
+  | 'ABORTED'
+  | 'UNSUPPORTED_CAPABILITY';
 
 export class KnowledgeProviderError extends Error {
   readonly code: KnowledgeErrorCode;
@@ -22,10 +28,27 @@ export class KnowledgeProviderError extends Error {
   }
 }
 
+export interface ProviderCapabilities {
+  search: boolean;
+  topicById: boolean;
+  topicByTitle: boolean;
+  relationships: boolean;
+  universeResolution: boolean;
+  offlineAvailable: boolean;
+}
+
+export interface ProviderLicenseInfo {
+  name: string;
+  url?: string;
+  attributionRequired: boolean;
+  notes?: string;
+}
+
 export interface KnowledgeSearchOptions {
   limit?: number;
   signal?: AbortSignal;
   mode?: DiscoveryMode;
+  universeId?: string;
 }
 
 export interface KnowledgeRequestOptions {
@@ -34,6 +57,8 @@ export interface KnowledgeRequestOptions {
 
 export interface KnowledgeProvider {
   readonly providerId: string;
+  readonly capabilities?: ProviderCapabilities;
+  readonly licenseInfo?: ProviderLicenseInfo;
   searchTopics(
     query: string,
     options?: KnowledgeSearchOptions
@@ -46,4 +71,12 @@ export interface KnowledgeProvider {
     title: string,
     options?: KnowledgeRequestOptions
   ): Promise<KnowledgeTopic>;
+  getRelationships?(
+    entityId: string,
+    options?: KnowledgeRequestOptions
+  ): Promise<KnowledgeRelationship[]>;
+  resolveUniverse?(
+    entityId: string,
+    options?: KnowledgeRequestOptions
+  ): Promise<FictionalUniverse | null>;
 }

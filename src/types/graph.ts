@@ -1,7 +1,10 @@
 import type {
+  CanonStatus,
   ContentMode,
   ContentProvenance,
   EntityClassification,
+  ExplorationPerspective,
+  FictionalEntityCategory,
   KnowledgeQualifier,
   KnowledgeReference,
   KnowledgeSource,
@@ -27,6 +30,14 @@ export type NodeExpansionStatus =
   | 'exhausted'
   | 'failed';
 
+export interface KnowledgeConflict {
+  field: string;
+  localClaim: string;
+  remoteClaim: string;
+  localSource: string;
+  remoteSource: string;
+}
+
 export interface GraphConceptNode {
   id: string;
   title: string;
@@ -34,11 +45,18 @@ export interface GraphConceptNode {
   summary: string;
   mode: ContentMode;
   classification?: EntityClassification;
+  fictionalCategory?: FictionalEntityCategory;
+  canonStatus?: CanonStatus;
+  continuity?: string;
+  universeName?: string;
   provenance?: ContentProvenance;
   wikidataId?: string;
+  loreEntityId?: string;
   source?: KnowledgeSource;
   summarySource?: KnowledgeSource;
   entitySource?: KnowledgeSource;
+  loreSource?: KnowledgeSource;
+  conflicts?: KnowledgeConflict[];
   isCentral?: boolean;
   tags?: string[];
 }
@@ -49,6 +67,8 @@ export interface GraphRelationshipEdge {
   target: string;
   label: string;
   propertyId?: string;
+  perspective?: Exclude<ExplorationPerspective, 'all'>;
+  continuity?: string;
   statementId?: string;
   additionalStatementIds?: string[];
   rank?: StatementRank;

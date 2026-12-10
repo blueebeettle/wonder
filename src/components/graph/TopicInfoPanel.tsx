@@ -71,6 +71,7 @@ function formatCanonLabel(status: CanonStatus): string {
   if (status === 'adaptation-specific') return 'Adaptation-specific';
   if (status === 'non-canon') return 'Non-canon';
   if (status === 'interpretive') return 'Interpretive (Myth/Tradition)';
+  if (status === 'not-applicable') return 'Not Applicable';
   return 'Unknown';
 }
 
@@ -334,6 +335,12 @@ export function TopicInfoPanel({
         ? selectedNode.source
         : undefined);
 
+  const activeLoreSource =
+    selectedNode.loreSource ??
+    (selectedNode.source?.provider === 'lore-pack'
+      ? selectedNode.source
+      : undefined);
+
   const activeThumbnail = isRetrievedRoot
     ? knowledgeTopic?.thumbnail
     : isLazyReady
@@ -553,7 +560,10 @@ export function TopicInfoPanel({
         )}
 
         {/* Fictional Universe & Continuity Metadata */}
-        {isRetrievedRoot && enrichment?.fictionalMeta && (
+        {(isRetrievedRoot && enrichment?.fictionalMeta) ||
+        selectedNode.universeName ||
+        selectedNode.fictionalCategory ||
+        selectedNode.canonStatus ? (
           <section
             aria-label="Universe and continuity"
             className="rounded-xl border border-[#8B7CF6]/25 bg-[#181B25] p-3.5 text-xs space-y-2"
@@ -563,7 +573,9 @@ export function TopicInfoPanel({
                 Universe & Continuity
               </span>
               <span className="rounded-full bg-[#8B7CF6]/15 px-2 py-0.5 text-[10px] font-medium text-[#A89CF8]">
-                {enrichment.fictionalMeta.category}
+                {enrichment?.fictionalMeta?.category ??
+                  selectedNode.fictionalCategory ??
+                  selectedNode.category}
               </span>
             </div>
 
@@ -571,29 +583,67 @@ export function TopicInfoPanel({
               <p>
                 Universe:{' '}
                 <span className="text-[#F2EFE9]">
-                  {enrichment.universe?.name ?? 'Unknown'}
+                  {enrichment?.universe?.name ??
+                    selectedNode.universeName ??
+                    'Unknown'}
                 </span>
               </p>
-              {enrichment.universe?.description && (
+              {enrichment?.universe?.description && (
                 <p className="text-[11px] leading-relaxed text-[#6B7280]">
                   {enrichment.universe.description}
                 </p>
               )}
-              <p>
-                Continuity:{' '}
-                <span className="text-[#F2EFE9]">
-                  {formatCanonLabel(enrichment.fictionalMeta.canonStatus)}
-                </span>
-              </p>
-              {enrichment.fictionalMeta.adaptationContext && (
-                <p className="text-[11px] text-[#9CA3AF]">
-                  {enrichment.fictionalMeta.adaptationContext}
+              {(selectedNode.continuity ||
+                enrichment?.fictionalMeta?.adaptationContext) && (
+                <p>
+                  Continuity:{' '}
+                  <span className="text-[#F2EFE9]">
+                    {selectedNode.continuity ??
+                      enrichment?.fictionalMeta?.adaptationContext}
+                  </span>
                 </p>
               )}
+              <p>
+                Canon status:{' '}
+                <span className="text-[#F2EFE9]">
+                  {formatCanonLabel(
+                    selectedNode.canonStatus ??
+                      enrichment?.fictionalMeta?.canonStatus ??
+                      'unknown'
+                  )}
+                </span>
+              </p>
               <p className="text-[10px] text-[#6B7280]">
                 Spoiler status: Unverified (may contain plot details)
               </p>
             </div>
+          </section>
+        ) : null}
+
+        {/* Conflicting Claims (preserved transparently without overwriting) */}
+        {selectedNode.conflicts && selectedNode.conflicts.length > 0 && (
+          <section
+            aria-label="Conflicting claims"
+            className="rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-3.5 text-xs space-y-2"
+          >
+            <span className="font-medium text-amber-200">
+              Source Differences Preserved
+            </span>
+            <ul className="space-y-2">
+              {selectedNode.conflicts.map((conflict, idx) => (
+                <li key={idx} className="space-y-1 text-[11px]">
+                  <p className="font-medium text-[#F2EFE9]">{conflict.field}</p>
+                  <p className="text-[#9CA3AF]">
+                    <span className="text-[#7DD3FC]">{conflict.localSource}:</span>{' '}
+                    {conflict.localClaim}
+                  </p>
+                  <p className="text-[#9CA3AF]">
+                    <span className="text-[#A89CF8]">{conflict.remoteSource}:</span>{' '}
+                    {conflict.remoteClaim}
+                  </p>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 
@@ -695,7 +745,10 @@ export function TopicInfoPanel({
         )}
 
         {/* Source & Attribution */}
-        {(activeWikipediaSource || activeWikidataSource || selectedNode.source) && (
+        {(activeWikipediaSource ||
+          activeWikidataSource ||
+          activeLoreSource ||
+          selectedNode.source) && (
           <div className="rounded-xl border border-white/[0.07] bg-[#181C24] p-3.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium text-[#F2EFE9]">
@@ -708,8 +761,49 @@ export function TopicInfoPanel({
               )}
             </div>
 
-            {activeWikipediaSource && (
+            {activeLoreSource && (
               <div className="mt-2.5 space-y-1.5 text-[#9CA3AF]">
+                <p>
+                  Lore Pack:{' '}
+                  <span className="text-[#F2EFE9]">
+                    {activeLoreSource.title}
+                  </span>
+                </p>
+                {activeLoreSource.license && (
+                  <p>
+                    Pack license:{' '}
+                    {activeLoreSource.licenseUrl ? (
+                      <a
+                        href={activeLoreSource.licenseUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[#7DD3FC] hover:underline"
+                      >
+                        {activeLoreSource.license}
+                      </a>
+                    ) : (
+                      activeLoreSource.license
+                    )}
+                  </p>
+                )}
+                {activeLoreSource.url && (
+                  <a
+                    href={activeLoreSource.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[#A89CF8] hover:underline"
+                  >
+                    View reference source
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            )}
+
+            {activeWikipediaSource && (
+              <div
+                className={`${activeLoreSource ? 'mt-3 border-t border-white/[0.06] pt-2.5' : 'mt-2.5'} space-y-1.5 text-[#9CA3AF]`}
+              >
                 <p>
                   Summary source:{' '}
                   <span className="text-[#F2EFE9]">English Wikipedia</span>
@@ -781,6 +875,7 @@ export function TopicInfoPanel({
 
             {!activeWikipediaSource &&
               !activeWikidataSource &&
+              !activeLoreSource &&
               selectedNode.source && (
                 <div className="mt-2.5 space-y-1.5 text-[#9CA3AF]">
                   <p>

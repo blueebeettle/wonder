@@ -10,7 +10,11 @@ export type EntityClassification =
   | 'disambiguation'
   | 'unknown';
 
-export type ContentProvenance = 'curated-local' | 'wikipedia' | 'wikidata';
+export type ContentProvenance =
+  | 'curated-local'
+  | 'lore-pack'
+  | 'wikipedia'
+  | 'wikidata';
 
 export type FictionalEntityCategory =
   | 'Character'
@@ -30,6 +34,7 @@ export type CanonStatus =
   | 'adaptation-specific'
   | 'non-canon'
   | 'interpretive'
+  | 'not-applicable'
   | 'unknown';
 
 export type ExplorationPerspective =
@@ -71,7 +76,7 @@ export interface KnowledgeThumbnail {
 
 export interface KnowledgeSource {
   id: string;
-  provider: 'local-curated' | 'wikipedia' | 'wikidata';
+  provider: 'local-curated' | 'lore-pack' | 'wikipedia' | 'wikidata';
   title: string;
   url?: string;
   retrievedAt: string;
@@ -103,7 +108,9 @@ export interface KnowledgeSearchResult {
   title: string;
   description?: string;
   thumbnail?: KnowledgeThumbnail;
-  provider: 'local-curated' | 'wikipedia';
+  provider: 'local-curated' | 'lore-pack' | 'wikipedia';
+  universeName?: string;
+  wikidataId?: string;
   isDisambiguation?: boolean;
 }
 

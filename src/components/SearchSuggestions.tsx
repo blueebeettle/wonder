@@ -101,6 +101,11 @@ export function SearchSuggestions({
                           Curated
                         </span>
                       )}
+                      {result.provider === 'lore-pack' && (
+                        <span className="shrink-0 rounded-full border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-0.5 text-[10px] font-medium text-[#7DD3FC]">
+                          Lore Pack
+                        </span>
+                      )}
                       {result.isDisambiguation && (
                         <span className="shrink-0 rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
                           Disambiguation

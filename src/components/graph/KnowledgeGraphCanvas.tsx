@@ -93,7 +93,10 @@ function toFlowNodes(
     const canExpand =
       !concept.isCentral &&
       (hasStaticExpansion ||
-        (allowDynamicExpansion && Boolean(concept.wikidataId)));
+        (allowDynamicExpansion &&
+          (Boolean(concept.wikidataId) ||
+            Boolean(concept.loreEntityId) ||
+            concept.id.startsWith('lore:'))));
     const isExpanded = expandedNodeIds.has(concept.id);
     const expansionStatus: NodeExpansionStatus =
       nodeExpansionStatusMap?.[concept.id] ??

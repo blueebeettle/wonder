@@ -25,6 +25,7 @@ import {
 } from '../data/topics';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { KnowledgeProviderError } from '../services/knowledge/KnowledgeProvider';
+import { localLoreProvider } from '../services/knowledge/localLoreProvider';
 import { wikipediaProvider } from '../services/knowledge/wikipediaProvider';
 import type {
   DiscoveryMode,
@@ -149,6 +150,13 @@ export function HomePage() {
             }))
           : [];
 
+      const loreMatches: KnowledgeSearchResult[] =
+        mode === 'fictional'
+          ? await localLoreProvider
+              .searchTopics(trimmed, { limit: 4 })
+              .catch(() => [])
+          : [];
+
       try {
         const wikiResults = await wikipediaProvider.searchTopics(trimmed, {
           limit: 5,
@@ -160,7 +168,28 @@ export function HomePage() {
           return;
         }
 
-        const merged = [...curatedMatches, ...wikiResults].slice(0, 6);
+        // Deduplicate Wikipedia results that match a Lore Pack entity by verified canonical title/ID
+        const loreTitlesLower = new Set(
+          loreMatches.map((m) => m.title.toLowerCase())
+        );
+        const filteredWiki = wikiResults.filter(
+          (w) =>
+            !(
+              mode === 'fictional' &&
+              loreTitlesLower.has(w.title.toLowerCase()) &&
+              loreMatches.some(
+                (l) =>
+                  l.title.toLowerCase() === w.title.toLowerCase() &&
+                  Boolean(l.wikidataId)
+              )
+            )
+        );
+
+        const merged = [
+          ...loreMatches,
+          ...curatedMatches,
+          ...filteredWiki,
+        ].slice(0, 6);
         setSuggestions(merged);
         setActiveIndex(-1);
       } catch (error) {
@@ -172,9 +201,10 @@ export function HomePage() {
           return;
         }
 
-        if (curatedMatches.length > 0) {
-          // Offline fallback: preserve curated fictional suggestions
-          setSuggestions(curatedMatches);
+        const offlineMatches = [...loreMatches, ...curatedMatches];
+        if (offlineMatches.length > 0) {
+          // Offline fallback: preserve local lore pack and curated fictional suggestions
+          setSuggestions(offlineMatches.slice(0, 6));
           setSearchError(null);
         } else {
           const message =

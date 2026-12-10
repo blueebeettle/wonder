@@ -312,9 +312,14 @@ const IN_UNIVERSE_PROPS = new Set([
 export function matchesExplorationPerspective(
   propertyId: string | undefined,
   perspective: ExplorationPerspective,
-  entityClassification?: EntityClassification
+  entityClassification?: EntityClassification,
+  explicitPerspective?: Exclude<ExplorationPerspective, 'all'>
 ): boolean {
-  if (perspective === 'all' || !propertyId) return true;
+  if (perspective === 'all') return true;
+  if (explicitPerspective) {
+    return explicitPerspective === perspective;
+  }
+  if (!propertyId) return true;
   if (perspective === 'real-world') {
     return (
       REAL_WORLD_PROPS.has(propertyId) ||
