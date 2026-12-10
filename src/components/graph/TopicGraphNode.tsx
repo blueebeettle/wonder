@@ -31,6 +31,7 @@ export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
     canExpand,
     isExpanded,
     expansionStatus = isExpanded ? 'expanded' : 'unexpanded',
+    isNewlyAdded = false,
     onExpand,
   } = data;
 
@@ -51,7 +52,9 @@ export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
     <div
       className={`group relative rounded-2xl border px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.38)] transition-all duration-200 ${
         isCentral ? 'w-[228px] min-h-[86px]' : 'w-[200px] min-h-[76px]'
-      } ${stateClasses} ${isDimmed ? 'opacity-40' : 'opacity-100'}`}
+      } ${stateClasses} ${isDimmed ? 'opacity-55' : 'opacity-100'} ${
+        isNewlyAdded ? 'motion-safe:animate-[fadeIn_220ms_ease-out]' : ''
+      }`}
     >
       {/* Hidden handles for clean radial connections */}
       <Handle

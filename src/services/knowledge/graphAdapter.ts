@@ -4,8 +4,6 @@ import type {
   KnowledgeGraphDataset,
 } from '../../types/graph';
 import type {
-  ContentMode,
-  EntityClassification,
   KnowledgeRelationship,
   KnowledgeTopic,
   WikidataEnrichmentResult,
@@ -39,39 +37,6 @@ export interface GraphMergeResult {
   exhausted: boolean;
 }
 
-function inferTargetModeFromProperty(propertyId: string): {
-  mode: ContentMode;
-  classification: EntityClassification;
-  categoryLabel: string;
-} {
-  if (propertyId === 'P1080') {
-    return {
-      mode: 'fictional',
-      classification: 'fictional-entity',
-      categoryLabel: 'Fictional Universe',
-    };
-  }
-  if (propertyId === 'P1441') {
-    return {
-      mode: 'real-world',
-      classification: 'fictional-work',
-      categoryLabel: 'Creative Work',
-    };
-  }
-  if (propertyId === 'P50' || propertyId === 'P170') {
-    return {
-      mode: 'real-world',
-      classification: 'real-world',
-      categoryLabel: 'Creator',
-    };
-  }
-  return {
-    mode: 'unknown',
-    classification: 'unknown',
-    categoryLabel: 'Related Concept',
-  };
-}
-
 export function buildCentralTopicNode(
   topic: KnowledgeTopic,
   enrichment?: WikidataEnrichmentResult | null
@@ -81,6 +46,9 @@ export function buildCentralTopicNode(
     topicId: topic.id,
     provenance: topic.provenance,
   });
+
+  const wikipediaSource = topic.sources.find((s) => s.provider === 'wikipedia');
+  const primarySource = wikipediaSource ?? topic.sources[0];
 
   return {
     id: canonicalId,
@@ -93,7 +61,9 @@ export function buildCentralTopicNode(
     classification: enrichment?.classification ?? topic.classification,
     provenance: topic.provenance,
     wikidataId: enrichment?.entity.id ?? topic.wikidataId,
-    source: enrichment?.entity.source ?? topic.sources[0],
+    source: primarySource,
+    summarySource: primarySource,
+    entitySource: enrichment?.entity.source,
     isCentral: true,
   };
 }
@@ -173,7 +143,16 @@ export function mergeRelationshipsIntoGraph(params: {
         break;
       }
 
-      const inferred = inferTargetModeFromProperty(rel.propertyId);
+      const entitySource = {
+        id: `wikidata:${rel.targetId}`,
+        provider: 'wikidata' as const,
+        title: rel.targetLabel,
+        url: `https://www.wikidata.org/wiki/${encodeURIComponent(rel.targetId)}`,
+        retrievedAt: rel.provenance.retrievedAt,
+        license: 'CC0 1.0',
+        licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+      };
+
       const newNode: GraphConceptNode = {
         id: rel.targetId,
         title: rel.targetLabel,
@@ -181,19 +160,13 @@ export function mergeRelationshipsIntoGraph(params: {
         summary:
           rel.targetDescription ??
           `${rel.targetLabel} (${rel.targetId}) — connected via "${rel.label}".`,
-        mode: inferred.mode,
-        classification: inferred.classification,
+        // Never infer definitive content classification solely from the connecting property
+        mode: 'unknown',
+        classification: 'unknown',
         provenance: 'wikidata',
         wikidataId: rel.targetId,
-        source: {
-          id: `wikidata:${rel.targetId}`,
-          provider: 'wikidata',
-          title: rel.targetLabel,
-          url: `https://www.wikidata.org/wiki/${encodeURIComponent(rel.targetId)}`,
-          retrievedAt: rel.provenance.retrievedAt,
-          license: 'CC0 1.0',
-          licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
-        },
+        source: entitySource,
+        entitySource,
       };
 
       nextNodes.push(newNode);
@@ -209,6 +182,7 @@ export function mergeRelationshipsIntoGraph(params: {
         label: rel.label,
         propertyId: rel.propertyId,
         statementId: rel.statementId,
+        additionalStatementIds: rel.additionalStatementIds,
         rank: rel.rank,
         qualifiers: rel.qualifiers,
         references: rel.references,

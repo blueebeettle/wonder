@@ -47,6 +47,17 @@ body {
   font-family: var(--font-serif);
 }
 
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 /* Subtle dot-grid background for the Explore workspace canvas */
 .bg-dot-grid {
   background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);

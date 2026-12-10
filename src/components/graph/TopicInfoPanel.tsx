@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -61,6 +62,7 @@ interface TopicInfoPanelProps {
   onSelectEdge?: (edgeId: string | null) => void;
   onRetryLazyNodeDetails?: (nodeId: string) => void;
   onClose: () => void;
+  scrollPositionsRef?: React.MutableRefObject<Map<string, number>>;
 }
 
 function getModeBadge(mode: ContentMode, customLabel?: string) {
@@ -100,7 +102,27 @@ export function TopicInfoPanel({
   onSelectEdge,
   onRetryLazyNodeDetails,
   onClose,
+  scrollPositionsRef,
 }: TopicInfoPanelProps) {
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const activeScrollKey = selectedEdge
+    ? `edge:${selectedEdge.id}`
+    : `node:${selectedNode.id}`;
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const saved = scrollPositionsRef?.current.get(activeScrollKey) ?? 0;
+    el.scrollTop = saved;
+  }, [activeScrollKey, scrollPositionsRef]);
+
+  const handleScroll = () => {
+    const el = scrollContainerRef.current;
+    if (el && scrollPositionsRef) {
+      scrollPositionsRef.current.set(activeScrollKey, el.scrollTop);
+    }
+  };
+
   // Edge Inspection View
   if (selectedEdge && edgeSourceNode && edgeTargetNode) {
     const wikidataUrl = edgeSourceNode.wikidataId
@@ -140,7 +162,11 @@ export function TopicInfoPanel({
           </button>
         </div>
 
-        <div className="mt-5 flex-1 space-y-4 overflow-y-auto pr-1 text-xs">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleScroll}
+          className="mt-5 flex-1 space-y-4 overflow-y-auto pr-1 text-xs"
+        >
           <div className="rounded-xl border border-white/[0.07] bg-[#181C24] p-4">
             <button
               type="button"
@@ -208,6 +234,18 @@ export function TopicInfoPanel({
             {selectedEdge.statementId && (
               <p className="font-mono text-[10px] text-[#6B7280] break-all">
                 Statement: {selectedEdge.statementId}
+                {selectedEdge.additionalStatementIds &&
+                  selectedEdge.additionalStatementIds.length > 0 && (
+                    <span>
+                      {' '}
+                      (+{selectedEdge.additionalStatementIds.length} supporting
+                      claim
+                      {selectedEdge.additionalStatementIds.length > 1
+                        ? 's'
+                        : ''}
+                      )
+                    </span>
+                  )}
               </p>
             )}
             <p className="text-[#9CA3AF]">
@@ -267,10 +305,20 @@ export function TopicInfoPanel({
       : selectedNode.summary;
 
   const activeWikipediaSource = isRetrievedRoot
-    ? knowledgeTopic?.sources[0]
+    ? knowledgeTopic?.sources.find((s) => s.provider === 'wikipedia') ??
+      knowledgeTopic?.sources[0]
     : isLazyReady
       ? lazyNodeDetails?.topic?.sources[0]
-      : undefined;
+      : selectedNode.summarySource?.provider === 'wikipedia'
+        ? selectedNode.summarySource
+        : undefined;
+
+  const activeWikidataSource = isRetrievedRoot
+    ? enrichment?.entity.source ?? selectedNode.entitySource
+    : selectedNode.entitySource ??
+      (selectedNode.source?.provider === 'wikidata'
+        ? selectedNode.source
+        : undefined);
 
   const activeThumbnail = isRetrievedRoot
     ? knowledgeTopic?.thumbnail
@@ -326,7 +374,11 @@ export function TopicInfoPanel({
       </div>
 
       {/* Scrollable body */}
-      <div className="mt-4 flex-1 space-y-5 overflow-y-auto pr-1">
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleScroll}
+        className="mt-4 flex-1 space-y-5 overflow-y-auto pr-1"
+      >
         {classificationNote && (
           <div
             className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs ${
@@ -584,7 +636,7 @@ export function TopicInfoPanel({
         )}
 
         {/* Source & Attribution */}
-        {(activeWikipediaSource || selectedNode.source) && (
+        {(activeWikipediaSource || activeWikidataSource || selectedNode.source) && (
           <div className="rounded-xl border border-white/[0.07] bg-[#181C24] p-3.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium text-[#F2EFE9]">
@@ -597,10 +649,10 @@ export function TopicInfoPanel({
               )}
             </div>
 
-            {activeWikipediaSource ? (
-              <div className="mt-2 space-y-1.5 text-[#9CA3AF]">
+            {activeWikipediaSource && (
+              <div className="mt-2.5 space-y-1.5 text-[#9CA3AF]">
                 <p>
-                  Provider:{' '}
+                  Summary source:{' '}
                   <span className="text-[#F2EFE9]">English Wikipedia</span>
                   {activeWikipediaSource.revisionId && (
                     <span className="text-[#6B7280]">
@@ -636,38 +688,48 @@ export function TopicInfoPanel({
                     href={activeWikipediaSource.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="mt-1 inline-flex items-center gap-1 text-[#8B7CF6] hover:underline"
+                    className="inline-flex items-center gap-1 text-[#8B7CF6] hover:underline"
                   >
-                    Read original article on Wikipedia
+                    Read article on Wikipedia
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 )}
               </div>
-            ) : (
+            )}
+
+            {activeWikidataSource && (
+              <div
+                className={`${activeWikipediaSource ? 'mt-3 border-t border-white/[0.06] pt-2.5' : 'mt-2.5'} space-y-1.5 text-[#9CA3AF]`}
+              >
+                <p>
+                  Structured entity:{' '}
+                  <span className="text-[#F2EFE9]">Wikidata</span>{' '}
+                  <span className="text-[#6B7280]">(CC0 1.0)</span>
+                </p>
+                {activeWikidataSource.url && (
+                  <a
+                    href={activeWikidataSource.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[#7DD3FC] hover:underline"
+                  >
+                    View entity on Wikidata
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            )}
+
+            {!activeWikipediaSource &&
+              !activeWikidataSource &&
               selectedNode.source && (
-                <div className="mt-2 space-y-1.5 text-[#9CA3AF]">
+                <div className="mt-2.5 space-y-1.5 text-[#9CA3AF]">
                   <p>
                     Provider:{' '}
-                    <span className="text-[#F2EFE9]">
-                      {selectedNode.source.provider === 'wikidata'
-                        ? 'Wikidata'
-                        : 'Curated Local Dataset'}
-                    </span>
+                    <span className="text-[#F2EFE9]">Curated Local Dataset</span>
                   </p>
-                  {selectedNode.source.url && (
-                    <a
-                      href={selectedNode.source.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[#7DD3FC] hover:underline"
-                    >
-                      View entity on Wikidata
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
                 </div>
-              )
-            )}
+              )}
           </div>
         )}
 

@@ -13,7 +13,14 @@ import {
   type Node,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Maximize2, Minus, Plus, RotateCcw } from 'lucide-react';
+import {
+  Crosshair,
+  Maximize2,
+  Minus,
+  Network,
+  Plus,
+  RotateCcw,
+} from 'lucide-react';
 import type {
   GraphConceptNode,
   GraphRelationshipEdge,
@@ -22,7 +29,12 @@ import type {
   RelationshipEdgeData,
   TopicNodeData,
 } from '../../types/graph';
-import { layoutGraphWithElk } from '../../utils/elkLayout';
+import {
+  CONCEPT_NODE_HEIGHT,
+  CONCEPT_NODE_WIDTH,
+  layoutGraphWithElk,
+} from '../../utils/elkLayout';
+import { placeIncrementalNodes } from '../../utils/incrementalLayout';
 import { TopicGraphEdge } from './TopicGraphEdge';
 import { TopicGraphNode } from './TopicGraphNode';
 
@@ -44,8 +56,6 @@ const SAFE_AREA_FIT_OPTIONS: FitViewOptions = {
   duration: 240,
 };
 
-const AUTO_FIT_NODE_THRESHOLD = 18;
-
 interface KnowledgeGraphCanvasProps {
   dataset: KnowledgeGraphDataset;
   conceptNodes: GraphConceptNode[];
@@ -53,6 +63,7 @@ interface KnowledgeGraphCanvasProps {
   selectedNodeId: string;
   selectedEdgeId?: string | null;
   expandedNodeIds: string[];
+  lastExpandedNodeId?: string | null;
   nodeExpansionStatusMap?: Record<string, NodeExpansionStatus>;
   allowDynamicExpansion?: boolean;
   onSelectNode: (nodeId: string) => void;
@@ -69,6 +80,7 @@ function toFlowNodes(
   expandedNodeIds: Set<string>,
   nodeExpansionStatusMap: Record<string, NodeExpansionStatus> | undefined,
   allowDynamicExpansion: boolean,
+  newlyAddedIds: Set<string>,
   onExpandNode: (nodeId: string) => void,
   existingPositions?: Map<string, { x: number; y: number }>
 ): Node<TopicNodeData>[] {
@@ -105,6 +117,7 @@ function toFlowNodes(
         canExpand,
         isExpanded,
         expansionStatus,
+        isNewlyAdded: newlyAddedIds.has(concept.id),
         onExpand: onExpandNode,
       },
     };
@@ -118,7 +131,29 @@ function toFlowEdges(
   onSelectEdge?: (edgeId: string | null) => void
 ): Edge<RelationshipEdgeData>[] {
   const hasNodeSelection = selectedNodeId.length > 0;
+
+  // Group edges by unordered node pair to compute parallel offsets
+  const pairGroups = new Map<string, GraphRelationshipEdge[]>();
+  for (const edge of relationshipEdges) {
+    const key =
+      edge.source < edge.target
+        ? `${edge.source}::${edge.target}`
+        : `${edge.target}::${edge.source}`;
+    const list = pairGroups.get(key) ?? [];
+    list.push(edge);
+    pairGroups.set(key, list);
+  }
+
   return relationshipEdges.map((edge) => {
+    const key =
+      edge.source < edge.target
+        ? `${edge.source}::${edge.target}`
+        : `${edge.target}::${edge.source}`;
+    const group = pairGroups.get(key) ?? [edge];
+    const parallelIndex = group.findIndex((e) => e.id === edge.id);
+    const parallelCount = group.length;
+    const isParallelReversed = edge.source > edge.target;
+
     const isSelected = selectedEdgeId === edge.id;
     const isHighlighted =
       isSelected ||
@@ -138,6 +173,9 @@ function toFlowEdges(
         isSelected,
         isHighlighted,
         isDimmed,
+        parallelIndex,
+        parallelCount,
+        isParallelReversed,
         onSelect: onSelectEdge ? (edgeId) => onSelectEdge(edgeId) : undefined,
       },
     };
@@ -151,6 +189,7 @@ function KnowledgeGraphCanvasInner({
   selectedNodeId,
   selectedEdgeId = null,
   expandedNodeIds,
+  lastExpandedNodeId = null,
   nodeExpansionStatusMap,
   allowDynamicExpansion = false,
   onSelectNode,
@@ -158,16 +197,27 @@ function KnowledgeGraphCanvasInner({
   onExpandNode,
   onResetGraph,
 }: KnowledgeGraphCanvasProps) {
-  const { fitView, zoomIn, zoomOut } = useReactFlow();
+  const { fitView, zoomIn, zoomOut, getViewport } = useReactFlow();
   const nodesInitialized = useNodesInitialized();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<TopicNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<
     Edge<RelationshipEdgeData>
   >([]);
   const [zoomPercent, setZoomPercent] = useState(100);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [offscreenBranchNodeIds, setOffscreenBranchNodeIds] = useState<
+    string[]
+  >([]);
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const nodesRef = useRef<Node<TopicNodeData>[]>([]);
   const layoutVersionRef = useRef<string>('');
   const pendingFitKeyRef = useRef<string>('');
-  const prevNodeCountRef = useRef<number>(0);
+  const newlyAddedIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    nodesRef.current = nodes;
+  }, [nodes]);
 
   const expandedSet = useMemo(
     () => new Set(expandedNodeIds),
@@ -197,13 +247,95 @@ function KnowledgeGraphCanvasInner({
     [dataset.rootTopicId, conceptNodes, relationshipEdges]
   );
 
-  // Recalculate ELK layout whenever the graph structure changes (topic switch, expand, or reset)
+  // Initial ELK layout OR incremental outward placement on expansion
   useEffect(() => {
     let cancelled = false;
     if (layoutVersionRef.current === structuralKey) return;
 
+    const currentFlowNodes = nodesRef.current;
+    const existingMap = new Map(currentFlowNodes.map((n) => [n.id, n]));
+    const isInitialOrReset =
+      currentFlowNodes.length === 0 ||
+      conceptNodes.length <= dataset.initialNodes.length;
+
     const effectiveSelectedNode = selectedEdgeId ? '' : selectedNodeId;
-    const initialFlowNodes = toFlowNodes(
+
+    if (isInitialOrReset) {
+      newlyAddedIdsRef.current = new Set();
+      setOffscreenBranchNodeIds([]);
+
+      const initialFlowNodes = toFlowNodes(
+        conceptNodes,
+        dataset,
+        effectiveSelectedNode,
+        highlightedNodeIds,
+        expandedSet,
+        nodeExpansionStatusMap,
+        allowDynamicExpansion,
+        newlyAddedIdsRef.current,
+        onExpandNode
+      );
+      const initialFlowEdges = toFlowEdges(
+        relationshipEdges,
+        effectiveSelectedNode,
+        selectedEdgeId,
+        onSelectEdge
+      );
+
+      layoutGraphWithElk(
+        initialFlowNodes,
+        initialFlowEdges,
+        dataset.rootTopicId
+      ).then((layoutedNodes) => {
+        if (cancelled) return;
+        layoutVersionRef.current = structuralKey;
+        pendingFitKeyRef.current = structuralKey;
+        setNodes(layoutedNodes);
+        setEdges(initialFlowEdges);
+      });
+
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    // Incremental branch expansion: preserve ALL existing node positions
+    const newConceptIds = conceptNodes
+      .filter((c) => !existingMap.has(c.id))
+      .map((c) => c.id);
+
+    newlyAddedIdsRef.current = new Set(newConceptIds);
+
+    const parentId =
+      lastExpandedNodeId && existingMap.has(lastExpandedNodeId)
+        ? lastExpandedNodeId
+        : dataset.rootTopicId;
+
+    const existingBoxes = currentFlowNodes.map((n) => ({
+      id: n.id,
+      position: n.position,
+      width: n.measured?.width ?? CONCEPT_NODE_WIDTH,
+      height: n.measured?.height ?? CONCEPT_NODE_HEIGHT,
+    }));
+
+    const incrementalPlacements = placeIncrementalNodes({
+      existingNodes: existingBoxes,
+      newNodeIds: newConceptIds,
+      parentNodeId: parentId,
+      rootNodeId: dataset.rootTopicId,
+      nodeWidth: CONCEPT_NODE_WIDTH,
+      nodeHeight: CONCEPT_NODE_HEIGHT,
+    });
+
+    const combinedPositions = new Map<string, { x: number; y: number }>();
+    for (const [id, node] of existingMap.entries()) {
+      combinedPositions.set(id, node.position);
+    }
+    for (const [id, pos] of incrementalPlacements.entries()) {
+      combinedPositions.set(id, pos);
+    }
+
+    const updatedNodes = toFlowNodes(
       conceptNodes,
       dataset,
       effectiveSelectedNode,
@@ -211,40 +343,43 @@ function KnowledgeGraphCanvasInner({
       expandedSet,
       nodeExpansionStatusMap,
       allowDynamicExpansion,
-      onExpandNode
+      newlyAddedIdsRef.current,
+      onExpandNode,
+      combinedPositions
     );
-    const initialFlowEdges = toFlowEdges(
+    const updatedEdges = toFlowEdges(
       relationshipEdges,
       effectiveSelectedNode,
       selectedEdgeId,
       onSelectEdge
     );
 
-    const prevCount = prevNodeCountRef.current;
-    const isInitialOrReset =
-      prevCount === 0 || conceptNodes.length <= dataset.initialNodes.length;
+    layoutVersionRef.current = structuralKey;
+    setNodes(updatedNodes);
+    setEdges(updatedEdges);
 
-    layoutGraphWithElk(
-      initialFlowNodes,
-      initialFlowEdges,
-      dataset.rootTopicId
-    ).then((layoutedNodes) => {
-      if (cancelled) return;
-      layoutVersionRef.current = structuralKey;
-      prevNodeCountRef.current = conceptNodes.length;
-
-      // Preserve user's current zoom/focus on large expansions (> 18 nodes)
-      if (isInitialOrReset || conceptNodes.length <= AUTO_FIT_NODE_THRESHOLD) {
-        pendingFitKeyRef.current = structuralKey;
-      }
-
-      setNodes(layoutedNodes);
-      setEdges(initialFlowEdges);
-    });
-
-    return () => {
-      cancelled = true;
-    };
+    // Check if any newly placed nodes are outside the current viewport
+    if (newConceptIds.length > 0 && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      const vp = getViewport();
+      const outIds = newConceptIds.filter((id) => {
+        const pos = incrementalPlacements.get(id);
+        if (!pos) return false;
+        const sx = pos.x * vp.zoom + vp.x;
+        const sy = pos.y * vp.zoom + vp.y;
+        const sw = CONCEPT_NODE_WIDTH * vp.zoom;
+        const sh = CONCEPT_NODE_HEIGHT * vp.zoom;
+        return (
+          sx + sw < 20 ||
+          sx > rect.width - 20 ||
+          sy + sh < 20 ||
+          sy > rect.height - 60
+        );
+      });
+      setOffscreenBranchNodeIds(outIds);
+    } else {
+      setOffscreenBranchNodeIds([]);
+    }
   }, [
     structuralKey,
     conceptNodes,
@@ -254,15 +389,17 @@ function KnowledgeGraphCanvasInner({
     selectedEdgeId,
     highlightedNodeIds,
     expandedSet,
+    lastExpandedNodeId,
     nodeExpansionStatusMap,
     allowDynamicExpansion,
     onExpandNode,
     onSelectEdge,
     setNodes,
     setEdges,
+    getViewport,
   ]);
 
-  // Fit graph into safe area once React Flow has measured the newly positioned nodes
+  // Fit graph into safe area once React Flow has measured initial/reset/reorganized nodes
   useEffect(() => {
     if (
       nodesInitialized &&
@@ -274,7 +411,7 @@ function KnowledgeGraphCanvasInner({
     }
   }, [nodesInitialized, structuralKey, nodes.length, fitView]);
 
-  // Update selection/highlight/status styling in-place without re-running ELK layout
+  // Update selection/highlight/status styling in-place without moving nodes
   useEffect(() => {
     const effectiveSelectedNode = selectedEdgeId ? '' : selectedNodeId;
     setNodes((prev) => {
@@ -288,6 +425,7 @@ function KnowledgeGraphCanvasInner({
         expandedSet,
         nodeExpansionStatusMap,
         allowDynamicExpansion,
+        newlyAddedIdsRef.current,
         onExpandNode,
         positions
       );
@@ -346,9 +484,47 @@ function KnowledgeGraphCanvasInner({
     [onSelectEdge]
   );
 
+  const handlePaneClick = useCallback(() => {
+    onSelectEdge?.(null);
+    onSelectNode('');
+  }, [onSelectEdge, onSelectNode]);
+
   const handleFitView = useCallback(() => {
+    setOffscreenBranchNodeIds([]);
     fitView(SAFE_AREA_FIT_OPTIONS);
   }, [fitView]);
+
+  const handleFocusNewBranch = useCallback(() => {
+    if (offscreenBranchNodeIds.length === 0) return;
+    const focusIds = lastExpandedNodeId
+      ? [lastExpandedNodeId, ...offscreenBranchNodeIds]
+      : offscreenBranchNodeIds;
+    const targetNodes = nodesRef.current.filter((n) => focusIds.includes(n.id));
+    setOffscreenBranchNodeIds([]);
+    if (targetNodes.length > 0) {
+      fitView({
+        ...SAFE_AREA_FIT_OPTIONS,
+        nodes: targetNodes,
+        duration: 300,
+      });
+    }
+  }, [offscreenBranchNodeIds, lastExpandedNodeId, fitView]);
+
+  const handleReorganizeGraph = useCallback(() => {
+    setOffscreenBranchNodeIds([]);
+    const currentNodes = nodesRef.current;
+    const currentEdges = edges;
+    if (currentNodes.length === 0) return;
+
+    layoutGraphWithElk(currentNodes, currentEdges, dataset.rootTopicId).then(
+      (layoutedNodes) => {
+        setNodes(layoutedNodes);
+        requestAnimationFrame(() => {
+          fitView(SAFE_AREA_FIT_OPTIONS);
+        });
+      }
+    );
+  }, [edges, dataset.rootTopicId, setNodes, fitView]);
 
   const handleZoomIn = useCallback(() => {
     zoomIn({ duration: 180 });
@@ -358,16 +534,25 @@ function KnowledgeGraphCanvasInner({
     zoomOut({ duration: 180 });
   }, [zoomOut]);
 
-  const handleReset = useCallback(() => {
+  const executeReset = useCallback(() => {
+    setConfirmResetOpen(false);
+    setOffscreenBranchNodeIds([]);
     layoutVersionRef.current = '';
     pendingFitKeyRef.current = '';
-    prevNodeCountRef.current = 0;
     onSelectEdge?.(null);
     onResetGraph();
   }, [onResetGraph, onSelectEdge]);
 
+  const handleResetClick = useCallback(() => {
+    if (expandedNodeIds.length > 0) {
+      setConfirmResetOpen(true);
+    } else {
+      executeReset();
+    }
+  }, [expandedNodeIds.length, executeReset]);
+
   return (
-    <div className="relative h-full w-full bg-[#0F1115]">
+    <div ref={containerRef} className="relative h-full w-full bg-[#0F1115]">
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -378,6 +563,7 @@ function KnowledgeGraphCanvasInner({
         onNodeClick={handleNodeClick}
         onNodeDoubleClick={handleNodeDoubleClick}
         onEdgeClick={handleEdgeClick}
+        onPaneClick={handlePaneClick}
         onMoveEnd={(_evt, viewport) =>
           setZoomPercent(Math.round(viewport.zoom * 100))
         }
@@ -395,8 +581,20 @@ function KnowledgeGraphCanvasInner({
         />
       </ReactFlow>
 
-      {/* Floating Zoom & Layout Controls */}
-      <div className="absolute bottom-5 left-5 z-10 flex items-center gap-1 rounded-xl border border-white/[0.08] bg-[#15181E]/95 p-1 shadow-lg">
+      {/* Off-screen branch notice */}
+      {offscreenBranchNodeIds.length > 0 && (
+        <button
+          type="button"
+          onClick={handleFocusNewBranch}
+          className="absolute bottom-20 left-5 z-10 inline-flex items-center gap-1.5 rounded-full border border-[#38BDF8]/40 bg-[#15181E]/95 px-3 py-1.5 text-xs font-medium text-[#E0F2FE] shadow-lg transition-colors hover:bg-[#1E2430]"
+        >
+          <Crosshair className="h-3.5 w-3.5 text-[#38BDF8]" />
+          New branch added outside view — Focus
+        </button>
+      )}
+
+      {/* Floating Zoom, Fit, Reorganize & Reset Controls */}
+      <div className="absolute bottom-5 left-5 z-10 flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.08] bg-[#15181E]/95 p-1 shadow-lg">
         <button
           type="button"
           onClick={handleZoomOut}
@@ -430,13 +628,43 @@ function KnowledgeGraphCanvasInner({
         </button>
         <button
           type="button"
-          onClick={handleReset}
-          aria-label="Reset graph layout"
-          title="Reset graph"
+          onClick={handleReorganizeGraph}
+          aria-label="Reorganize graph"
+          title="Reorganize graph layout"
           className="rounded-lg p-2 text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9]"
         >
-          <RotateCcw className="h-3.5 w-3.5" />
+          <Network className="h-3.5 w-3.5" />
         </button>
+
+        {confirmResetOpen ? (
+          <div className="ml-1 flex items-center gap-1 rounded-lg border border-amber-400/30 bg-[#1B1F28] px-2 py-1 text-xs">
+            <span className="text-[#F2EFE9]">Reset?</span>
+            <button
+              type="button"
+              onClick={executeReset}
+              className="rounded bg-amber-400/20 px-1.5 py-0.5 font-medium text-amber-200 hover:bg-amber-400/30"
+            >
+              Yes
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmResetOpen(false)}
+              className="rounded px-1.5 py-0.5 text-[#9CA3AF] hover:text-[#F2EFE9]"
+            >
+              No
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleResetClick}
+            aria-label="Reset exploration"
+            title="Reset exploration"
+            className="rounded-lg p-2 text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
     </div>
   );

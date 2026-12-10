@@ -106,6 +106,7 @@ export interface KnowledgeRelationship {
   label: string;
   direction: 'outbound';
   statementId: string;
+  additionalStatementIds?: string[];
   rank: StatementRank;
   provenance: KnowledgeSource;
   relevanceScore: number;

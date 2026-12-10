@@ -106,6 +106,9 @@ function ExploreWorkspace({
   );
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [expandedNodeIds, setExpandedNodeIds] = useState<string[]>([]);
+  const [lastExpandedNodeId, setLastExpandedNodeId] = useState<string | null>(
+    null
+  );
   const [nodeExpansionStatusMap, setNodeExpansionStatusMap] = useState<
     Record<string, NodeExpansionStatus>
   >({});
@@ -118,6 +121,7 @@ function ExploreWorkspace({
   const lazyDetailsCacheRef = useRef<Map<string, LazyNodeDetailsState>>(
     new Map()
   );
+  const panelScrollPositionsRef = useRef<Map<string, number>>(new Map());
   const activeSelectionRef = useRef<string>(dataset.rootTopicId);
   const nodesRef = useRef<GraphConceptNode[]>(conceptNodes);
   const edgesRef = useRef<GraphRelationshipEdge[]>(relationshipEdges);
@@ -210,6 +214,7 @@ function ExploreWorkspace({
       // Curated static expansion
       const staticExpansion = dataset.expansions[nodeId];
       if (staticExpansion) {
+        setLastExpandedNodeId(nodeId);
         setExpandedNodeIds((prev) =>
           prev.includes(nodeId) ? prev : [...prev, nodeId]
         );
@@ -269,6 +274,7 @@ function ExploreWorkspace({
           limits: DEFAULT_GRAPH_LIMITS,
         });
 
+        setLastExpandedNodeId(nodeId);
         setConceptNodes(merged.nodes);
         setRelationshipEdges(merged.edges);
 
@@ -319,6 +325,7 @@ function ExploreWorkspace({
     activeSelectionRef.current = dataset.rootTopicId;
     setSelectedEdgeId(null);
     setExpandedNodeIds([]);
+    setLastExpandedNodeId(null);
     setNodeExpansionStatusMap({});
     setExpansionErrors({});
     setLazyNodeDetails(null);
@@ -530,6 +537,7 @@ function ExploreWorkspace({
             selectedNodeId={selectedNodeId}
             selectedEdgeId={selectedEdgeId}
             expandedNodeIds={expandedNodeIds}
+            lastExpandedNodeId={lastExpandedNodeId}
             nodeExpansionStatusMap={nodeExpansionStatusMap}
             allowDynamicExpansion={allowDynamicExpansion}
             onSelectNode={handleSelectNode}
@@ -558,6 +566,7 @@ function ExploreWorkspace({
             onSelectEdge={setSelectedEdgeId}
             onRetryLazyNodeDetails={(id) => void loadLazyDetailsForNode(id, true)}
             onClose={onClosePanel}
+            scrollPositionsRef={panelScrollPositionsRef}
           />
         )}
       </div>

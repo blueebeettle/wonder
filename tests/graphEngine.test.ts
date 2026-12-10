@@ -6,11 +6,22 @@ import {
   resolveCanonicalNodeId,
 } from '../src/services/knowledge/graphIdentity.ts';
 import {
+  buildCentralTopicNode,
   DEFAULT_GRAPH_LIMITS,
   mergeRelationshipsIntoGraph,
 } from '../src/services/knowledge/graphAdapter.ts';
 import { selectDiverseRelationships } from '../src/services/knowledge/relationshipExtractor.ts';
-import type { KnowledgeRelationship, KnowledgeSource } from '../src/types/knowledge.ts';
+import {
+  boxesOverlap,
+  placeIncrementalNodes,
+  type LayoutNodeBox,
+} from '../src/utils/incrementalLayout.ts';
+import type {
+  KnowledgeRelationship,
+  KnowledgeSource,
+  KnowledgeTopic,
+  WikidataEnrichmentResult,
+} from '../src/types/knowledge.ts';
 import type { GraphConceptNode } from '../src/types/graph.ts';
 
 const MOCK_SOURCE: KnowledgeSource = {
@@ -167,4 +178,143 @@ test('mergeRelationshipsIntoGraph enforces soft warning and hard max node limits
   assert.equal(merged.addedNodeCount, 2);
   assert.equal(merged.hitHardLimit, true);
   assert.equal(merged.softWarningReached, true);
+});
+
+test('buildCentralTopicNode preserves both Wikipedia summarySource and Wikidata entitySource', () => {
+  const wikiTopic: KnowledgeTopic = {
+    id: 'wiki:Alan_Turing',
+    title: 'Alan Turing',
+    description: 'English mathematician and computer scientist',
+    summary: 'Alan Mathison Turing was an English mathematician...',
+    mode: 'real-world',
+    wikidataId: 'Q7251',
+    retrievedAt: '2026-12-10T00:00:00.000Z',
+    provenance: 'wikipedia',
+    sources: [
+      {
+        id: 'wikipedia:1208',
+        provider: 'wikipedia',
+        title: 'Alan Turing',
+        url: 'https://en.wikipedia.org/wiki/Alan_Turing',
+        retrievedAt: '2026-12-10T00:00:00.000Z',
+        revisionId: '123456',
+        license: 'CC BY-SA 4.0',
+      },
+    ],
+  };
+
+  const enrichment: WikidataEnrichmentResult = {
+    entity: {
+      id: 'Q7251',
+      label: 'Alan Turing',
+      entityTypeIds: ['Q5'],
+      sitelinks: {},
+      statements: [],
+      retrievedAt: '2026-12-10T00:00:00.000Z',
+      source: MOCK_SOURCE,
+    },
+    classification: 'real-world',
+    contentMode: 'real-world',
+    classificationLabel: 'Real-World Entity',
+    classificationNote: 'Classified via Wikidata.',
+    relationships: [],
+    partial: false,
+  };
+
+  const node = buildCentralTopicNode(wikiTopic, enrichment);
+  assert.equal(node.summarySource?.provider, 'wikipedia');
+  assert.equal(node.summarySource?.revisionId, '123456');
+  assert.equal(node.entitySource?.provider, 'wikidata');
+  assert.equal(node.entitySource?.id, 'wikidata:Q7251');
+});
+
+test('connected nodes default to unknown classification rather than guessing from property', () => {
+  const root: GraphConceptNode = {
+    id: 'Q7251',
+    title: 'Alan Turing',
+    category: 'Real-World Entity',
+    summary: 'Summary',
+    mode: 'real-world',
+    isCentral: true,
+  };
+
+  const merged = mergeRelationshipsIntoGraph({
+    currentNodes: [root],
+    currentEdges: [],
+    sourceNodeId: 'Q7251',
+    relationships: [
+      makeRel({ targetId: 'Q1080_TARGET', propertyId: 'P1080', label: 'from narrative universe' }),
+      makeRel({ targetId: 'Q170_TARGET', propertyId: 'P170', label: 'creator' }),
+    ],
+  });
+
+  const added = merged.nodes.filter((n) => n.id !== 'Q7251');
+  assert.equal(added.length, 2);
+  assert.equal(added[0].mode, 'unknown');
+  assert.equal(added[1].mode, 'unknown');
+});
+
+test('placeIncrementalNodes grows outward on opposite sides without colliding with existing nodes', () => {
+  const existing: LayoutNodeBox[] = [
+    { id: 'root', position: { x: 0, y: 0 }, width: 228, height: 86 },
+    { id: 'left', position: { x: -320, y: 0 }, width: 200, height: 76 },
+    { id: 'right', position: { x: 320, y: 0 }, width: 200, height: 76 },
+  ];
+
+  const rightPlacements = placeIncrementalNodes({
+    existingNodes: existing,
+    newNodeIds: ['r1', 'r2', 'r3'],
+    parentNodeId: 'right',
+    rootNodeId: 'root',
+  });
+
+  const withRight: LayoutNodeBox[] = [
+    ...existing,
+    ...Array.from(rightPlacements.entries()).map(([id, position]) => ({
+      id,
+      position,
+      width: 200,
+      height: 76,
+    })),
+  ];
+
+  const leftPlacements = placeIncrementalNodes({
+    existingNodes: withRight,
+    newNodeIds: ['l1', 'l2', 'l3'],
+    parentNodeId: 'left',
+    rootNodeId: 'root',
+  });
+
+  // Right branch grows rightward (x > 320), left branch grows leftward (x < -320)
+  for (const pos of rightPlacements.values()) {
+    assert.ok(pos.x > 320, `Expected right branch x > 320, got ${pos.x}`);
+  }
+  for (const pos of leftPlacements.values()) {
+    assert.ok(pos.x < -320, `Expected left branch x < -320, got ${pos.x}`);
+  }
+
+  // Zero AABB overlaps across all 9 boxes
+  const allBoxes: LayoutNodeBox[] = [
+    ...withRight,
+    ...Array.from(leftPlacements.entries()).map(([id, position]) => ({
+      id,
+      position,
+      width: 200,
+      height: 76,
+    })),
+  ];
+
+  for (let i = 0; i < allBoxes.length; i++) {
+    for (let j = i + 1; j < allBoxes.length; j++) {
+      assert.equal(
+        boxesOverlap(
+          { ...allBoxes[i].position, width: allBoxes[i].width, height: allBoxes[i].height },
+          { ...allBoxes[j].position, width: allBoxes[j].width, height: allBoxes[j].height },
+          16
+        ),
+        false,
+        `Collision detected between ${allBoxes[i].id} and ${allBoxes[j].id}`
+      );
+    }
+  }
 });

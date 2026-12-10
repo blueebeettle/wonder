@@ -37,6 +37,8 @@ export interface GraphConceptNode {
   provenance?: ContentProvenance;
   wikidataId?: string;
   source?: KnowledgeSource;
+  summarySource?: KnowledgeSource;
+  entitySource?: KnowledgeSource;
   isCentral?: boolean;
   tags?: string[];
 }
@@ -48,6 +50,7 @@ export interface GraphRelationshipEdge {
   label: string;
   propertyId?: string;
   statementId?: string;
+  additionalStatementIds?: string[];
   rank?: StatementRank;
   qualifiers?: KnowledgeQualifier[];
   references?: KnowledgeReference[];
@@ -81,6 +84,7 @@ export interface TopicNodeData extends Record<string, unknown> {
   canExpand: boolean;
   isExpanded: boolean;
   expansionStatus?: NodeExpansionStatus;
+  isNewlyAdded?: boolean;
   onExpand?: (nodeId: string) => void;
 }
 
@@ -90,5 +94,8 @@ export interface RelationshipEdgeData extends Record<string, unknown> {
   isSelected?: boolean;
   isHighlighted: boolean;
   isDimmed: boolean;
+  parallelIndex?: number;
+  parallelCount?: number;
+  isParallelReversed?: boolean;
   onSelect?: (edgeId: string) => void;
 }

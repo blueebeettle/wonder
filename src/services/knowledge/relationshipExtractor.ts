@@ -56,6 +56,20 @@ const NOISE_TARGET_QIDS = new Set([
   'Q17633526', // Wikinews article
 ]);
 
+/**
+ * Broad ontology categories that are technically valid but low-value for discovery
+ * when more specific conceptual/historical/work relationships exist.
+ */
+const GENERIC_ONTOLOGY_QIDS = new Set([
+  'Q5', // human
+  'Q151885', // concept
+  'Q35120', // entity
+  'Q488383', // object
+  'Q58778', // system
+  'Q937228', // property
+  'Q16889133', // class
+]);
+
 const RELEVANT_QUALIFIER_PROPS = new Set([
   'P580', // start time
   'P582', // end time
@@ -124,6 +138,14 @@ function scoreStatement(
     score += WORK_PROPERTY_BOOST[statement.propertyId] ?? 0;
   }
 
+  if (
+    (statement.propertyId === 'P31' || statement.propertyId === 'P279') &&
+    statement.objectEntityId &&
+    GENERIC_ONTOLOGY_QIDS.has(statement.objectEntityId)
+  ) {
+    score -= 28;
+  }
+
   if (statement.rank === 'preferred') {
     score += 14;
   }
@@ -151,12 +173,17 @@ export async function extractRelationships(
   const softPerPropertyLimit =
     options?.softPerPropertyLimit ?? DEFAULT_SOFT_PER_PROPERTY_LIMIT;
 
-  const seenPairs = new Set<string>();
-  const candidates: Array<{
-    statement: KnowledgeStatement;
-    targetId: string;
-    score: number;
-  }> = [];
+  const seenPairs = new Map<
+    string,
+    {
+      statement: KnowledgeStatement;
+      additionalStatementIds: string[];
+      mergedQualifiers: KnowledgeQualifier[];
+      mergedReferences: KnowledgeStatement['references'];
+      targetId: string;
+      score: number;
+    }
+  >();
 
   for (const statement of entity.statements) {
     if (statement.rank === 'deprecated') continue;
@@ -170,12 +197,47 @@ export async function extractRelationships(
     if (score <= 0) continue;
 
     const dedupeKey = `${statement.propertyId}::${targetId}`;
-    if (seenPairs.has(dedupeKey)) continue;
-    seenPairs.add(dedupeKey);
+    const existing = seenPairs.get(dedupeKey);
+    if (existing) {
+      // Preserve distinct evidence, qualifiers, and references instead of discarding them
+      if (statement.statementId !== existing.statement.statementId) {
+        existing.additionalStatementIds.push(statement.statementId);
+      }
+      for (const q of statement.qualifiers) {
+        if (
+          !existing.mergedQualifiers.some(
+            (eq) => eq.propertyId === q.propertyId && eq.value === q.value
+          )
+        ) {
+          existing.mergedQualifiers.push(q);
+        }
+      }
+      for (const ref of statement.references) {
+        if (
+          !existing.mergedReferences.some(
+            (er) => er.hash && ref.hash && er.hash === ref.hash
+          )
+        ) {
+          existing.mergedReferences.push(ref);
+        }
+      }
+      if (score > existing.score) {
+        existing.score = score;
+      }
+      continue;
+    }
 
-    candidates.push({ statement, targetId, score });
+    seenPairs.set(dedupeKey, {
+      statement,
+      additionalStatementIds: [],
+      mergedQualifiers: [...statement.qualifiers],
+      mergedReferences: [...statement.references],
+      targetId,
+      score,
+    });
   }
 
+  const candidates = Array.from(seenPairs.values());
   if (candidates.length === 0) return [];
 
   // Sort deterministically by relevance score descending, then statementId
@@ -191,7 +253,7 @@ export async function extractRelationships(
   for (const item of topCandidates) {
     idsToResolve.add(item.targetId);
     idsToResolve.add(item.statement.propertyId);
-    for (const q of item.statement.qualifiers) {
+    for (const q of item.mergedQualifiers) {
       if (RELEVANT_QUALIFIER_PROPS.has(q.propertyId)) {
         idsToResolve.add(q.propertyId);
         if (q.entityId) idsToResolve.add(q.entityId);
@@ -206,14 +268,21 @@ export async function extractRelationships(
 
   const resolved: KnowledgeRelationship[] = [];
 
-  for (const { statement, targetId, score } of topCandidates) {
+  for (const {
+    statement,
+    additionalStatementIds,
+    mergedQualifiers,
+    mergedReferences,
+    targetId,
+    score,
+  } of topCandidates) {
     const targetInfo = labelsMap.get(targetId);
     const propInfo = labelsMap.get(statement.propertyId);
 
     // Handle missing labels gracefully: never fabricate a relationship without readable labels
     if (!targetInfo?.label || !propInfo?.label) continue;
 
-    const enrichedQualifiers: KnowledgeQualifier[] = statement.qualifiers
+    const enrichedQualifiers: KnowledgeQualifier[] = mergedQualifiers
       .filter((q) => RELEVANT_QUALIFIER_PROPS.has(q.propertyId))
       .map((q) => ({
         propertyId: q.propertyId,
@@ -234,14 +303,15 @@ export async function extractRelationships(
       label: propInfo.label,
       direction: 'outbound',
       statementId: statement.statementId,
+      additionalStatementIds:
+        additionalStatementIds.length > 0 ? additionalStatementIds : undefined,
       rank: statement.rank,
       provenance: entity.source,
       relevanceScore: score,
       classification,
       qualifiers:
         enrichedQualifiers.length > 0 ? enrichedQualifiers : undefined,
-      references:
-        statement.references.length > 0 ? statement.references : undefined,
+      references: mergedReferences.length > 0 ? mergedReferences : undefined,
     });
   }
 
