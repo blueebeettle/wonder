@@ -4,19 +4,19 @@
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-serif: "Newsreader", Georgia, Cambria, "Times New Roman", serif;
 
-  --color-bg-base: #0F1115;
-  --color-bg-elevated: #15181E;
-  --color-bg-surface: #1A1E26;
-  --color-bg-hover: #212631;
+  --color-bg-base: #101114;
+  --color-bg-elevated: #15171C;
+  --color-bg-surface: #191B21;
+  --color-bg-hover: #21242C;
 
-  --color-text-primary: #F2EFE9;
-  --color-text-secondary: #9CA3AF;
-  --color-text-muted: #6B7280;
+  --color-text-primary: #F0EFEA;
+  --color-text-secondary: #999BA5;
+  --color-text-muted: #6B6E78;
 
-  --color-accent-violet: #8B7CF6;
-  --color-accent-violet-muted: rgba(139, 124, 246, 0.14);
-  --color-accent-cyan: #38BDF8;
-  --color-accent-cyan-muted: rgba(56, 189, 248, 0.12);
+  --color-accent-violet: #A78BFA;
+  --color-accent-violet-muted: rgba(167, 139, 250, 0.14);
+  --color-accent-cyan: #67D9E8;
+  --color-accent-cyan-muted: rgba(103, 217, 232, 0.12);
 
   --color-border-subtle: rgba(255, 255, 255, 0.07);
   --color-border-default: rgba(255, 255, 255, 0.11);
@@ -24,22 +24,22 @@
 
 :root {
   color-scheme: dark;
-  --rh-bg-base: #0F1115;
-  --rh-bg-elevated: #15181E;
-  --rh-bg-surface: #1A1E26;
-  --rh-text-primary: #F2EFE9;
-  --rh-text-secondary: #9CA3AF;
-  --rh-text-muted: #6B7280;
-  --rh-accent-violet: #8B7CF6;
-  --rh-accent-cyan: #38BDF8;
-  --rh-border-subtle: rgba(255, 255, 255, 0.07);
-  --rh-shadow-card: 0 8px 28px rgba(0, 0, 0, 0.28);
+  --wonder-bg-base: #101114;
+  --wonder-bg-elevated: #15171C;
+  --wonder-bg-surface: #191B21;
+  --wonder-text-primary: #F0EFEA;
+  --wonder-text-secondary: #999BA5;
+  --wonder-text-muted: #6B6E78;
+  --wonder-accent-violet: #A78BFA;
+  --wonder-accent-cyan: #67D9E8;
+  --wonder-border-subtle: rgba(255, 255, 255, 0.07);
+  --wonder-shadow-card: 0 8px 28px rgba(0, 0, 0, 0.28);
 }
 
 body {
   font-family: var(--font-sans);
-  background-color: var(--rh-bg-base);
-  color: var(--rh-text-primary);
+  background-color: var(--wonder-bg-base);
+  color: var(--wonder-text-primary);
   margin: 0;
 }
 

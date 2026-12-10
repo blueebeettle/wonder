@@ -186,9 +186,25 @@ test('mergeLoreAndWikimediaKnowledge deduplicates verified Q-IDs, preserves all 
   );
   assert.equal(onePieceNodes.length, 1);
 
-  // Conflicting descriptions between local pack and Wikidata are preserved
-  assert.ok(merged.conflicts.length >= 1);
-  assert.equal(merged.conflicts[0].field, 'Summary / Description');
+  // Complementary descriptions do not produce false-alarm conflicts
+  assert.equal(merged.conflicts.length, 0);
+
+  // Genuine canon status conflict IS preserved
+  const conflictingMerged = mergeLoreAndWikimediaKnowledge({
+    loreBundle,
+    wikiTopic,
+    wikidataEnrichment: {
+      ...wikidataEnrichment,
+      fictionalMeta: {
+        category: 'Character',
+        canonStatus: 'non-canon',
+        provenance: wikidataEnrichment.entity.source,
+        spoilerStatus: 'unknown',
+      },
+    },
+  });
+  assert.equal(conflictingMerged.conflicts.length, 1);
+  assert.equal(conflictingMerged.conflicts[0].field, 'Continuity / Canon Status');
 });
 
 test('explicit relationship perspective overrides target classification assumptions', () => {

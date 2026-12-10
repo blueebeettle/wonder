@@ -9,6 +9,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
+  ShieldAlert,
   X,
 } from 'lucide-react';
 import { KnowledgeGraphCanvas } from '../components/graph/KnowledgeGraphCanvas';
@@ -19,11 +20,18 @@ import {
 } from '../components/graph/TopicInfoPanel';
 import { getGraphDatasetForTopic } from '../data/graphs';
 import { SAMPLE_TOPICS } from '../data/topics';
+import { useLocalStorage } from '../hooks/useLocalStorage';
 import {
   buildInitialDynamicGraphDataset,
   DEFAULT_GRAPH_LIMITS,
   mergeRelationshipsIntoGraph,
 } from '../services/knowledge/graphAdapter';
+import {
+  CATEGORY_FILTER_LABELS,
+  filterGraphByPerspectiveAndCategory,
+  getAvailableCategoryFilters,
+  type GraphCategoryFilter,
+} from '../services/knowledge/graphFilters';
 import { buildRelationshipEdgeId } from '../services/knowledge/graphIdentity';
 import { mergeLoreAndWikimediaKnowledge } from '../services/knowledge/knowledgeMerger';
 import { KnowledgeProviderError } from '../services/knowledge/KnowledgeProvider';
@@ -31,8 +39,12 @@ import {
   localLoreProvider,
   type LoreResolvedBundle,
 } from '../services/knowledge/localLoreProvider';
+import {
+  DEFAULT_SPOILER_POLICY,
+  shouldHideSpoiler,
+  SPOILER_POLICY_OPTIONS,
+} from '../services/knowledge/spoilerPolicy';
 import { enrichTopicWithWikidata } from '../services/knowledge/wikidataEnrichment';
-import { matchesExplorationPerspective } from '../services/knowledge/universeResolver';
 import { wikidataProvider } from '../services/knowledge/wikidataProvider';
 import { wikipediaProvider } from '../services/knowledge/wikipediaProvider';
 import type { DiscoveryMode } from '../types/discovery';
@@ -46,6 +58,7 @@ import type {
   ContentMode,
   ExplorationPerspective,
   KnowledgeTopic,
+  SpoilerPolicy,
   WikidataEnrichmentResult,
 } from '../types/knowledge';
 
@@ -126,6 +139,15 @@ function ExploreWorkspace({
     Record<string, string>
   >({});
   const [perspective, setPerspective] = useState<ExplorationPerspective>('all');
+  const [categoryFilter, setCategoryFilter] =
+    useState<GraphCategoryFilter>('all');
+  const [spoilerPolicy, setSpoilerPolicy] = useLocalStorage<SpoilerPolicy>(
+    'rh.spoilerPolicy',
+    DEFAULT_SPOILER_POLICY
+  );
+  const [revealedSpoilerIds, setRevealedSpoilerIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const [spoilerDismissed, setSpoilerDismissed] = useState(false);
 
   const [lazyNodeDetails, setLazyNodeDetails] =
@@ -523,42 +545,136 @@ function ExploreWorkspace({
     );
   }, [spoilerDismissed, wikidataState.data?.classification, headerMode, knowledgeTopic]);
 
-  const visibleEdges = useMemo(() => {
-    if (!showPerspectiveSelector || perspective === 'all') {
-      return relationshipEdges;
+  const { visibleNodes, visibleEdges } = useMemo(
+    () =>
+      filterGraphByPerspectiveAndCategory({
+        nodes: conceptNodes,
+        edges: relationshipEdges,
+        rootTopicId: dataset.rootTopicId,
+        perspective: showPerspectiveSelector ? perspective : 'all',
+        categoryFilter: showPerspectiveSelector ? categoryFilter : 'all',
+        rootClassification: wikidataState.data?.classification,
+      }),
+    [
+      conceptNodes,
+      relationshipEdges,
+      dataset.rootTopicId,
+      showPerspectiveSelector,
+      perspective,
+      categoryFilter,
+      wikidataState.data?.classification,
+    ]
+  );
+
+  const visibleNodeIds = useMemo(
+    () => new Set(visibleNodes.map((n) => n.id)),
+    [visibleNodes]
+  );
+  const visibleEdgeIds = useMemo(
+    () => new Set(visibleEdges.map((e) => e.id)),
+    [visibleEdges]
+  );
+
+  const availableCategories = useMemo(
+    () =>
+      showPerspectiveSelector
+        ? getAvailableCategoryFilters(conceptNodes, dataset.rootTopicId)
+        : [],
+    [showPerspectiveSelector, conceptNodes, dataset.rootTopicId]
+  );
+
+  const isSelectedNodeHiddenByFilter =
+    Boolean(selectedNodeId) && !visibleNodeIds.has(selectedNodeId);
+
+  const isMythologyContext =
+    wikidataState.data?.classification === 'mythological' ||
+    dataset.initialNodes[0]?.classification === 'mythological';
+
+  const hiddenSpoilerNodeIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!showPerspectiveSelector) return set;
+    for (const node of conceptNodes) {
+      if (node.isCentral) continue;
+      const hide = shouldHideSpoiler({
+        spoilerStatus: node.spoilerStatus,
+        policy: spoilerPolicy,
+        isMythological: isMythologyContext,
+        isIndividuallyRevealed: revealedSpoilerIds.has(node.id),
+        isFictionalContext: showPerspectiveSelector,
+      });
+      if (hide) set.add(node.id);
     }
-    return relationshipEdges.filter((edge) =>
-      matchesExplorationPerspective(
-        edge.propertyId,
-        perspective,
-        wikidataState.data?.classification,
-        edge.perspective
-      )
-    );
+    return set;
   }, [
     showPerspectiveSelector,
-    perspective,
-    relationshipEdges,
-    wikidataState.data?.classification,
+    conceptNodes,
+    spoilerPolicy,
+    isMythologyContext,
+    revealedSpoilerIds,
   ]);
 
-  const visibleNodes = useMemo(() => {
-    if (!showPerspectiveSelector || perspective === 'all') {
-      return conceptNodes;
+  const hiddenSpoilerEdgeIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!showPerspectiveSelector) return set;
+    for (const edge of relationshipEdges) {
+      const hide =
+        hiddenSpoilerNodeIds.has(edge.target) ||
+        shouldHideSpoiler({
+          spoilerStatus: edge.spoilerStatus,
+          policy: spoilerPolicy,
+          isMythological: isMythologyContext,
+          isIndividuallyRevealed: revealedSpoilerIds.has(edge.id),
+          isFictionalContext: showPerspectiveSelector,
+        });
+      if (hide) set.add(edge.id);
     }
-    const connectedIds = new Set<string>([dataset.rootTopicId]);
-    for (const edge of visibleEdges) {
-      connectedIds.add(edge.source);
-      connectedIds.add(edge.target);
-    }
-    return conceptNodes.filter((n) => connectedIds.has(n.id));
+    return set;
   }, [
     showPerspectiveSelector,
-    perspective,
-    conceptNodes,
-    visibleEdges,
-    dataset.rootTopicId,
+    relationshipEdges,
+    hiddenSpoilerNodeIds,
+    spoilerPolicy,
+    isMythologyContext,
+    revealedSpoilerIds,
   ]);
+
+  const handleRevealSpoiler = useCallback((itemId: string) => {
+    setRevealedSpoilerIds((prev) => {
+      const next = new Set(prev);
+      next.add(itemId);
+      return next;
+    });
+  }, []);
+
+  const rootNode = conceptNodes[0] ?? dataset.initialNodes[0];
+  const universeName =
+    wikidataState.data?.universe?.name ?? rootNode?.universeName;
+  const universeTargetTopic =
+    universeName === 'One Piece universe'
+      ? 'lore:one-piece:one-piece-manga'
+      : universeName === 'Greek mythology'
+        ? 'greek-mythology'
+        : wikidataState.data?.universe?.wikidataId
+          ? wikidataState.data.universe.wikidataId
+          : null;
+
+  const availableSourceLabels = useMemo(() => {
+    const labels: string[] = [];
+    if (rootNode?.loreSource) labels.push('Lore Pack');
+    if (
+      knowledgeTopic?.sources.some((s) => s.provider === 'wikipedia') ||
+      rootNode?.summarySource?.provider === 'wikipedia'
+    ) {
+      labels.push('Wikipedia');
+    }
+    if (wikidataState.status === 'ready' || rootNode?.entitySource) {
+      labels.push('Wikidata');
+    }
+    if (labels.length === 0 && rootNode?.provenance === 'curated-local') {
+      labels.push('Curated Local');
+    }
+    return labels;
+  }, [rootNode, knowledgeTopic, wikidataState.status]);
 
   const badge = getHeaderBadge(headerMode, headerModeLabel);
   const graphLimitReached =
@@ -601,8 +717,12 @@ function ExploreWorkspace({
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="hidden text-xs text-[#6B7280] sm:inline">
-            {visibleNodes.length} nodes · Double-click or + to expand
+          <span className="hidden text-xs text-[#999BA5] sm:inline">
+            {visibleNodes.length}
+            {visibleNodes.length !== conceptNodes.length
+              ? ` / ${conceptNodes.length}`
+              : ''}{' '}
+            nodes · Double-click or + to expand
           </span>
 
           <button
@@ -651,32 +771,57 @@ function ExploreWorkspace({
           noticeText) && (
           <div className="flex flex-wrap items-center gap-3">
             {showPerspectiveSelector && (
-              <div
-                role="group"
-                aria-label="Exploration perspective"
-                className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15181E] p-0.5"
-              >
-                {(
-                  [
-                    { id: 'all', label: 'All' },
-                    { id: 'real-world', label: 'Real-World' },
-                    { id: 'in-universe', label: 'In-Universe' },
-                    { id: 'mythological', label: 'Mythological' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setPerspective(item.id)}
-                    className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                      perspective === item.id
-                        ? 'bg-[#212631] text-[#F2EFE9]'
-                        : 'text-[#9CA3AF] hover:text-[#F2EFE9]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Exploration perspective"
+                  className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
+                >
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'real-world', label: 'Real-World' },
+                      { id: 'in-universe', label: 'In-Universe' },
+                      { id: 'mythological', label: 'Mythological' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setPerspective(item.id)}
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                        perspective === item.id
+                          ? 'bg-[#21242C] text-[#F0EFEA]'
+                          : 'text-[#999BA5] hover:text-[#F0EFEA]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Spoiler policy"
+                  className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
+                >
+                  <ShieldAlert className="ml-1.5 h-3 w-3 text-[#A78BFA]" />
+                  {SPOILER_POLICY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      title={opt.description}
+                      onClick={() => setSpoilerPolicy(opt.id)}
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                        spoilerPolicy === opt.id
+                          ? 'bg-[#21242C] text-[#F0EFEA]'
+                          : 'text-[#999BA5] hover:text-[#F0EFEA]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -695,6 +840,97 @@ function ExploreWorkspace({
           </div>
         )}
       </div>
+
+      {/* Universe Context & Category Filters Bar */}
+      {(universeName || availableCategories.length > 2) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#101114] px-4 py-2 text-xs sm:px-6">
+          <div className="flex flex-wrap items-center gap-2 text-[#999BA5]">
+            {universeName && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="text-[#6B6E78]">Universe:</span>
+                {universeTargetTopic &&
+                universeTargetTopic !== dataset.rootTopicId ? (
+                  <Link
+                    to={`/explore?topic=${encodeURIComponent(universeTargetTopic)}&mode=fictional`}
+                    className="font-medium text-[#67D9E8] hover:underline"
+                  >
+                    {universeName}
+                  </Link>
+                ) : (
+                  <span className="font-medium text-[#F0EFEA]">
+                    {universeName}
+                  </span>
+                )}
+              </span>
+            )}
+            {rootNode?.continuity && (
+              <span>· {rootNode.continuity}</span>
+            )}
+            {availableSourceLabels.length > 0 && (
+              <span className="hidden sm:inline">
+                · Sources: {availableSourceLabels.join(', ')}
+              </span>
+            )}
+          </div>
+
+          {availableCategories.length > 2 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                role="group"
+                aria-label="Category filter"
+                className="flex items-center gap-1 overflow-x-auto"
+              >
+                {availableCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoryFilter(cat)}
+                    className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                      categoryFilter === cat
+                        ? 'border-[#A78BFA]/50 bg-[#191B21] text-[#F0EFEA]'
+                        : 'border-white/[0.07] bg-transparent text-[#999BA5] hover:text-[#F0EFEA]'
+                    }`}
+                  >
+                    {CATEGORY_FILTER_LABELS[cat]}
+                  </button>
+                ))}
+              </div>
+
+              {(categoryFilter !== 'all' || perspective !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategoryFilter('all');
+                    setPerspective('all');
+                  }}
+                  className="rounded-md px-2 py-0.5 text-[11px] font-medium text-[#67D9E8] hover:underline"
+                >
+                  Clear Filters
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {isSelectedNodeHiddenByFilter && (
+        <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#15171C] px-4 py-1.5 text-xs text-[#999BA5] sm:px-6">
+          <span>
+            Selected node “{selectedNode.title}” is hidden by the active
+            category or perspective filter.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setCategoryFilter('all');
+              setPerspective('all');
+            }}
+            className="font-medium text-[#67D9E8] hover:underline"
+          >
+            Clear Filters
+          </button>
+        </div>
+      )}
 
       {/* General Spoiler Notice (when spoiler metadata is incomplete) */}
       {showSpoilerNotice && (
@@ -756,13 +992,17 @@ function ExploreWorkspace({
 
           <KnowledgeGraphCanvas
             dataset={dataset}
-            conceptNodes={visibleNodes}
-            relationshipEdges={visibleEdges}
+            conceptNodes={conceptNodes}
+            relationshipEdges={relationshipEdges}
             selectedNodeId={selectedNodeId}
             selectedEdgeId={selectedEdgeId}
             expandedNodeIds={expandedNodeIds}
             lastExpandedNodeId={lastExpandedNodeId}
             nodeExpansionStatusMap={nodeExpansionStatusMap}
+            visibleNodeIds={visibleNodeIds}
+            visibleEdgeIds={visibleEdgeIds}
+            hiddenSpoilerNodeIds={hiddenSpoilerNodeIds}
+            hiddenSpoilerEdgeIds={hiddenSpoilerEdgeIds}
             allowDynamicExpansion={allowDynamicExpansion}
             onSelectNode={handleSelectNode}
             onSelectEdge={setSelectedEdgeId}
@@ -789,6 +1029,11 @@ function ExploreWorkspace({
             onSelectNode={handleSelectNode}
             onSelectEdge={setSelectedEdgeId}
             onRetryLazyNodeDetails={(id) => void loadLazyDetailsForNode(id, true)}
+            isNodeSpoilerHidden={hiddenSpoilerNodeIds.has(selectedNode.id)}
+            isEdgeSpoilerHidden={
+              selectedEdge ? hiddenSpoilerEdgeIds.has(selectedEdge.id) : false
+            }
+            onRevealSpoiler={handleRevealSpoiler}
             onClose={onClosePanel}
             scrollPositionsRef={panelScrollPositionsRef}
           />

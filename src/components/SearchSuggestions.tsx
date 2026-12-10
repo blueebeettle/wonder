@@ -1,5 +1,9 @@
 import { AlertCircle, ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
-import type { KnowledgeSearchResult } from '../types/knowledge';
+import {
+  DEFAULT_SPOILER_POLICY,
+  shouldHideSpoiler,
+} from '../services/knowledge/spoilerPolicy';
+import type { KnowledgeSearchResult, SpoilerPolicy } from '../types/knowledge';
 
 interface SearchSuggestionsProps {
   query: string;
@@ -7,6 +11,8 @@ interface SearchSuggestionsProps {
   isLoading: boolean;
   error: string | null;
   activeIndex: number;
+  spoilerPolicy?: SpoilerPolicy;
+  isFictionalMode?: boolean;
   onSelect: (result: KnowledgeSearchResult) => void;
   onRetry: () => void;
 }
@@ -17,6 +23,8 @@ export function SearchSuggestions({
   isLoading,
   error,
   activeIndex,
+  spoilerPolicy = DEFAULT_SPOILER_POLICY,
+  isFictionalMode = false,
   onSelect,
   onRetry,
 }: SearchSuggestionsProps) {
@@ -62,6 +70,11 @@ export function SearchSuggestions({
         <ul className="divide-y divide-white/[0.05]">
           {results.map((result, index) => {
             const isActive = index === activeIndex;
+            const hideDescription = shouldHideSpoiler({
+              spoilerStatus: result.spoilerStatus,
+              policy: spoilerPolicy,
+              isFictionalContext: isFictionalMode && result.provider !== 'local-curated',
+            });
             return (
               <li
                 key={result.id}
@@ -112,10 +125,16 @@ export function SearchSuggestions({
                         </span>
                       )}
                     </div>
-                    {result.description && (
-                      <p className="mt-0.5 truncate text-xs text-[#9CA3AF]">
-                        {result.description}
+                    {hideDescription ? (
+                      <p className="mt-0.5 truncate text-xs italic text-[#999BA5]">
+                        Description hidden by {spoilerPolicy} spoiler policy
                       </p>
+                    ) : (
+                      result.description && (
+                        <p className="mt-0.5 truncate text-xs text-[#999BA5]">
+                          {result.description}
+                        </p>
+                      )
                     )}
                   </div>
 

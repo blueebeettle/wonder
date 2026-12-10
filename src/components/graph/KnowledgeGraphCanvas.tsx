@@ -65,6 +65,10 @@ interface KnowledgeGraphCanvasProps {
   expandedNodeIds: string[];
   lastExpandedNodeId?: string | null;
   nodeExpansionStatusMap?: Record<string, NodeExpansionStatus>;
+  visibleNodeIds?: Set<string>;
+  visibleEdgeIds?: Set<string>;
+  hiddenSpoilerNodeIds?: Set<string>;
+  hiddenSpoilerEdgeIds?: Set<string>;
   allowDynamicExpansion?: boolean;
   onSelectNode: (nodeId: string) => void;
   onSelectEdge?: (edgeId: string | null) => void;
@@ -81,6 +85,8 @@ function toFlowNodes(
   nodeExpansionStatusMap: Record<string, NodeExpansionStatus> | undefined,
   allowDynamicExpansion: boolean,
   newlyAddedIds: Set<string>,
+  visibleNodeIds: Set<string> | undefined,
+  hiddenSpoilerNodeIds: Set<string> | undefined,
   onExpandNode: (nodeId: string) => void,
   existingPositions?: Map<string, { x: number; y: number }>
 ): Node<TopicNodeData>[] {
@@ -105,6 +111,7 @@ function toFlowNodes(
     return {
       id: concept.id,
       type: 'topicNode',
+      hidden: visibleNodeIds ? !visibleNodeIds.has(concept.id) : false,
       position: existingPositions?.get(concept.id) ?? { x: 0, y: 0 },
       data: {
         id: concept.id,
@@ -121,6 +128,7 @@ function toFlowNodes(
         isExpanded,
         expansionStatus,
         isNewlyAdded: newlyAddedIds.has(concept.id),
+        isSpoilerHidden: hiddenSpoilerNodeIds?.has(concept.id) ?? false,
         onExpand: onExpandNode,
       },
     };
@@ -131,6 +139,8 @@ function toFlowEdges(
   relationshipEdges: GraphRelationshipEdge[],
   selectedNodeId: string,
   selectedEdgeId: string | null,
+  visibleEdgeIds: Set<string> | undefined,
+  hiddenSpoilerEdgeIds: Set<string> | undefined,
   onSelectEdge?: (edgeId: string | null) => void
 ): Edge<RelationshipEdgeData>[] {
   const hasNodeSelection = selectedNodeId.length > 0;
@@ -170,12 +180,14 @@ function toFlowEdges(
       source: edge.source,
       target: edge.target,
       type: 'relationshipEdge',
+      hidden: visibleEdgeIds ? !visibleEdgeIds.has(edge.id) : false,
       data: {
         label: edge.label,
         propertyId: edge.propertyId,
         isSelected,
         isHighlighted,
         isDimmed,
+        isSpoilerHidden: hiddenSpoilerEdgeIds?.has(edge.id) ?? false,
         parallelIndex,
         parallelCount,
         isParallelReversed,
@@ -194,6 +206,10 @@ function KnowledgeGraphCanvasInner({
   expandedNodeIds,
   lastExpandedNodeId = null,
   nodeExpansionStatusMap,
+  visibleNodeIds,
+  visibleEdgeIds,
+  hiddenSpoilerNodeIds,
+  hiddenSpoilerEdgeIds,
   allowDynamicExpansion = false,
   onSelectNode,
   onSelectEdge,
@@ -276,12 +292,16 @@ function KnowledgeGraphCanvasInner({
         nodeExpansionStatusMap,
         allowDynamicExpansion,
         newlyAddedIdsRef.current,
+        visibleNodeIds,
+        hiddenSpoilerNodeIds,
         onExpandNode
       );
       const initialFlowEdges = toFlowEdges(
         relationshipEdges,
         effectiveSelectedNode,
         selectedEdgeId,
+        visibleEdgeIds,
+        hiddenSpoilerEdgeIds,
         onSelectEdge
       );
 
@@ -347,6 +367,8 @@ function KnowledgeGraphCanvasInner({
       nodeExpansionStatusMap,
       allowDynamicExpansion,
       newlyAddedIdsRef.current,
+      visibleNodeIds,
+      hiddenSpoilerNodeIds,
       onExpandNode,
       combinedPositions
     );
@@ -354,6 +376,8 @@ function KnowledgeGraphCanvasInner({
       relationshipEdges,
       effectiveSelectedNode,
       selectedEdgeId,
+      visibleEdgeIds,
+      hiddenSpoilerEdgeIds,
       onSelectEdge
     );
 
@@ -395,6 +419,10 @@ function KnowledgeGraphCanvasInner({
     lastExpandedNodeId,
     nodeExpansionStatusMap,
     allowDynamicExpansion,
+    visibleNodeIds,
+    visibleEdgeIds,
+    hiddenSpoilerNodeIds,
+    hiddenSpoilerEdgeIds,
     onExpandNode,
     onSelectEdge,
     setNodes,
@@ -429,6 +457,8 @@ function KnowledgeGraphCanvasInner({
         nodeExpansionStatusMap,
         allowDynamicExpansion,
         newlyAddedIdsRef.current,
+        visibleNodeIds,
+        hiddenSpoilerNodeIds,
         onExpandNode,
         positions
       );
@@ -438,6 +468,8 @@ function KnowledgeGraphCanvasInner({
         relationshipEdges,
         effectiveSelectedNode,
         selectedEdgeId,
+        visibleEdgeIds,
+        hiddenSpoilerEdgeIds,
         onSelectEdge
       )
     );
@@ -447,6 +479,10 @@ function KnowledgeGraphCanvasInner({
     highlightedNodeIds,
     expandedSet,
     nodeExpansionStatusMap,
+    visibleNodeIds,
+    visibleEdgeIds,
+    hiddenSpoilerNodeIds,
+    hiddenSpoilerEdgeIds,
     allowDynamicExpansion,
     conceptNodes,
     relationshipEdges,

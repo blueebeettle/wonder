@@ -37,11 +37,11 @@ export const GREEK_MYTHOLOGY_LORE_PACK: LorePack = {
     universeDescription:
       'Traditional body of myths and oral/literary narratives of ancient Greece, encompassing multiple regional and poetic variants.',
     isMythologicalTradition: true,
-    maintainers: ['Rabbit Hole Contributors'],
+    maintainers: ['Wonder Contributors'],
     license: {
       name: 'CC BY-SA 4.0',
       url: 'https://creativecommons.org/licenses/by-sa/4.0/',
-      attributionText: 'Rabbit Hole Curated Lore Pack (CC BY-SA 4.0)',
+      attributionText: 'Wonder Curated Lore Pack (CC BY-SA 4.0)',
     },
     sources: [WIKI_GREEK_MYTH_SOURCE],
   },
@@ -62,6 +62,7 @@ export const GREEK_MYTHOLOGY_LORE_PACK: LorePack = {
     },
     {
       id: 'athena',
+      wikidataId: 'Q37122',
       name: 'Athena',
       aliases: ['Pallas Athena'],
       description:
@@ -75,6 +76,7 @@ export const GREEK_MYTHOLOGY_LORE_PACK: LorePack = {
     },
     {
       id: 'poseidon',
+      wikidataId: 'Q41127',
       name: 'Poseidon',
       aliases: ['Earth-Shaker'],
       description:
@@ -129,6 +131,7 @@ export const GREEK_MYTHOLOGY_LORE_PACK: LorePack = {
     },
     {
       id: 'mount-olympus',
+      wikidataId: 'Q80344',
       name: 'Mount Olympus',
       aliases: ['Olympus'],
       description:
@@ -155,6 +158,7 @@ export const GREEK_MYTHOLOGY_LORE_PACK: LorePack = {
     },
     {
       id: 'trojan-war',
+      wikidataId: 'Q42937',
       name: 'Trojan War',
       aliases: ['Siege of Troy'],
       description:

@@ -142,7 +142,8 @@ export function TopicGraphEdge({
   const isSelected = data?.isSelected ?? false;
   const isHighlighted = data?.isHighlighted ?? false;
   const isDimmed = data?.isDimmed ?? false;
-  const label = data?.label ?? '';
+  const isSpoilerHidden = data?.isSpoilerHidden ?? false;
+  const label = isSpoilerHidden ? 'Hidden relationship' : (data?.label ?? '');
 
   const strokeColor = isSelected
     ? 'rgba(139, 124, 246, 0.92)'

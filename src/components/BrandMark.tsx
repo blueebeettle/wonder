@@ -5,41 +5,49 @@ interface BrandMarkProps {
 export function BrandMark({ collapsed = false }: BrandMarkProps) {
   return (
     <div className="flex items-center gap-3 select-none">
-      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#1A1E26] text-[#F2EFE9]">
+      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#191B21] text-[#F0EFEA]">
         <svg
-          width="20"
-          height="20"
+          width="22"
+          height="22"
           viewBox="0 0 24 24"
           fill="none"
           aria-hidden="true"
-          className="text-[#F2EFE9]"
+          className="text-[#F0EFEA]"
         >
-          <circle
+          <ellipse
             cx="12"
             cy="12"
-            r="9"
-            stroke="currentColor"
-            strokeOpacity="0.35"
-            strokeWidth="1.5"
+            rx="9.5"
+            ry="4.2"
+            stroke="#A78BFA"
+            strokeOpacity="0.65"
+            strokeWidth="1.25"
+            transform="rotate(-28 12 12)"
           />
-          <circle
+          <ellipse
             cx="12"
             cy="12"
-            r="5.5"
-            stroke="#8B7CF6"
-            strokeWidth="1.5"
+            rx="9.5"
+            ry="4.2"
+            stroke="#67D9E8"
+            strokeOpacity="0.55"
+            strokeWidth="1.25"
+            transform="rotate(28 12 12)"
           />
-          <circle cx="12" cy="12" r="2" fill="#38BDF8" />
+          <path
+            d="M12 4.5L13.7 10.3L19.5 12L13.7 13.7L12 19.5L10.3 13.7L4.5 12L10.3 10.3L12 4.5Z"
+            fill="currentColor"
+          />
         </svg>
       </div>
 
       {!collapsed && (
         <div className="flex flex-col leading-tight">
-          <span className="text-[15px] font-semibold tracking-tight text-[#F2EFE9]">
-            Rabbit Hole
+          <span className="text-[15px] font-semibold lowercase tracking-tight text-[#F0EFEA]">
+            wonder
           </span>
-          <span className="text-[11px] text-[#6B7280]">
-            Follow your curiosity
+          <span className="text-[11px] text-[#999BA5]">
+            Follow your curiosity.
           </span>
         </div>
       )}

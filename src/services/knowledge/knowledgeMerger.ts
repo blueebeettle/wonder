@@ -17,6 +17,64 @@ import {
 import { buildRelationshipEdgeId } from './graphIdentity.ts';
 import type { LoreResolvedBundle } from './localLoreProvider.ts';
 
+function extractYearsOrNumbers(text: string): string[] {
+  return text.match(/\b\d{3,4}\b/g) ?? [];
+}
+
+function extractSignificantTokens(text: string): Set<string> {
+  const stopWords = new Set([
+    'about', 'after', 'being', 'between', 'character', 'created', 'fictional',
+    'from', 'into', 'known', 'made', 'more', 'other', 'series', 'story',
+    'that', 'their', 'there', 'these', 'this', 'through', 'under', 'where',
+    'which', 'while', 'with', 'world', 'work',
+  ]);
+  const tokens = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !stopWords.has(w));
+  return new Set(tokens);
+}
+
+/**
+ * Distinguishes complementary descriptions (e.g. short Wikidata gloss vs fuller
+ * narrative summary) from genuine factual contradictions.
+ */
+export function areDescriptionsConflicting(
+  localDesc: string,
+  remoteDesc: string
+): boolean {
+  const a = localDesc.trim().toLowerCase();
+  const b = remoteDesc.trim().toLowerCase();
+  if (!a || !b || a === b) return false;
+  if (a.includes(b) || b.includes(a)) return false;
+
+  // Conflicting years/numbers (e.g. "serialized since 1997" vs "serialized since 1999")
+  const numsA = extractYearsOrNumbers(a);
+  const numsB = extractYearsOrNumbers(b);
+  if (
+    numsA.length > 0 &&
+    numsB.length > 0 &&
+    !numsA.some((n) => numsB.includes(n))
+  ) {
+    return true;
+  }
+
+  // If one is a brief Wikidata gloss (< 65 chars) and shares significant context, treat as complementary
+  const tokensA = extractSignificantTokens(a);
+  const tokensB = extractSignificantTokens(b);
+  let overlap = 0;
+  for (const t of tokensA) {
+    if (tokensB.has(t)) overlap += 1;
+  }
+
+  if (overlap > 0 || Math.min(a.length, b.length) < 65) {
+    return false;
+  }
+
+  return tokensA.size >= 3 && tokensB.size >= 3 && overlap === 0;
+}
+
 export interface MergedKnowledgeContext {
   centralNode: GraphConceptNode;
   dataset: KnowledgeGraphDataset;
@@ -54,12 +112,14 @@ export function mergeLoreAndWikimediaKnowledge(params: {
   const wikiSource = wikiTopic?.sources.find((s) => s.provider === 'wikipedia');
   const wikidataSource = wikidataEnrichment?.entity.source;
 
-  // Detect conflicting claims without silently overwriting either source
+  // Detect genuine conflicting claims without flagging complementary descriptions
   if (
     loreBundle &&
     wikidataEnrichment?.entity.description &&
-    loreBundle.entity.description.toLowerCase() !==
-      wikidataEnrichment.entity.description.toLowerCase()
+    areDescriptionsConflicting(
+      loreBundle.entity.description,
+      wikidataEnrichment.entity.description
+    )
   ) {
     conflicts.push({
       field: 'Summary / Description',
@@ -126,6 +186,10 @@ export function mergeLoreAndWikimediaKnowledge(params: {
     entitySource: wikidataSource,
     loreSource,
     conflicts: conflicts.length > 0 ? conflicts : undefined,
+    spoilerStatus:
+      loreBundle?.entity.spoilerMetadata.status ??
+      wikidataEnrichment?.fictionalMeta?.spoilerStatus ??
+      'unknown',
     isCentral: true,
   };
 
@@ -165,6 +229,7 @@ export function mergeLoreAndWikimediaKnowledge(params: {
           loreEntityId: `lore:${loreBundle.pack.metadata.packId}:${item.targetEntity.id}`,
           source: item.relationship.provenance,
           loreSource: item.relationship.provenance,
+          spoilerStatus: item.targetEntity.spoilerMetadata.status,
         };
         currentNodes = [...currentNodes, targetNode];
         existingIds.add(targetId);
@@ -177,6 +242,9 @@ export function mergeLoreAndWikimediaKnowledge(params: {
       });
 
       if (!currentEdges.some((e) => e.id === edgeId)) {
+        const rawLoreRel = loreBundle.pack.relationships.find(
+          (r) => r.id === item.relationship.statementId
+        );
         currentEdges = [
           ...currentEdges,
           {
@@ -190,6 +258,7 @@ export function mergeLoreAndWikimediaKnowledge(params: {
             statementId: item.relationship.statementId,
             qualifiers: item.relationship.qualifiers,
             provenance: item.relationship.provenance,
+            spoilerStatus: rawLoreRel?.spoilerMetadata.status ?? 'unknown',
           },
         ];
       }

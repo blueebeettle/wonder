@@ -6,12 +6,15 @@ import {
   Check,
   Database,
   ExternalLink,
+  Eye,
   GitCommitHorizontal,
   Loader2,
   Plus,
   RefreshCw,
+  ShieldAlert,
   X,
 } from 'lucide-react';
+import { SPOILER_DISCLAIMER } from '../../services/knowledge/spoilerPolicy';
 import type {
   CanonStatus,
   ContentMode,
@@ -62,6 +65,9 @@ interface TopicInfoPanelProps {
   onSelectNode: (nodeId: string) => void;
   onSelectEdge?: (edgeId: string | null) => void;
   onRetryLazyNodeDetails?: (nodeId: string) => void;
+  isNodeSpoilerHidden?: boolean;
+  isEdgeSpoilerHidden?: boolean;
+  onRevealSpoiler?: (itemId: string) => void;
   onClose: () => void;
   scrollPositionsRef?: React.MutableRefObject<Map<string, number>>;
 }
@@ -111,6 +117,9 @@ export function TopicInfoPanel({
   onSelectNode,
   onSelectEdge,
   onRetryLazyNodeDetails,
+  isNodeSpoilerHidden = false,
+  isEdgeSpoilerHidden = false,
+  onRevealSpoiler,
   onClose,
   scrollPositionsRef,
 }: TopicInfoPanelProps) {
@@ -135,6 +144,56 @@ export function TopicInfoPanel({
 
   // Edge Inspection View
   if (selectedEdge && edgeSourceNode && edgeTargetNode) {
+    if (isEdgeSpoilerHidden) {
+      return (
+        <aside
+          aria-label="Relationship details"
+          className="absolute inset-y-0 right-0 z-20 flex w-full max-w-sm flex-col border-l border-white/[0.07] bg-[#14171D] p-6 shadow-2xl lg:static lg:w-96 lg:shadow-none"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <span className="text-[11px] font-medium uppercase tracking-wider text-[#999BA5]">
+                Relationship
+              </span>
+              <h2 className="font-editorial mt-1.5 text-2xl font-normal text-[#F0EFEA]">
+                Hidden relationship
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectEdge?.(null)}
+              aria-label="Back to node details"
+              className="rounded-lg border border-white/[0.08] bg-[#191B21] px-2.5 py-1.5 text-xs text-[#999BA5] hover:text-[#F0EFEA]"
+            >
+              Back
+            </button>
+          </div>
+
+          <div className="mt-5 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-4 text-xs space-y-3">
+            <div className="flex items-start gap-2 text-amber-200">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <span>
+                This relationship is hidden under your active spoiler policy.
+              </span>
+            </div>
+            <p className="text-[11px] leading-relaxed text-[#999BA5]">
+              {SPOILER_DISCLAIMER}
+            </p>
+            {onRevealSpoiler && (
+              <button
+                type="button"
+                onClick={() => onRevealSpoiler(selectedEdge.id)}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/15 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-400/25"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Reveal this relationship
+              </button>
+            )}
+          </div>
+        </aside>
+      );
+    }
+
     const wikidataUrl = edgeSourceNode.wikidataId
       ? `https://www.wikidata.org/wiki/${encodeURIComponent(edgeSourceNode.wikidataId)}`
       : selectedEdge.provenance?.url;
@@ -350,6 +409,56 @@ export function TopicInfoPanel({
   const classificationNote =
     enrichment?.classificationNote ??
     (isRetrievedRoot ? knowledgeTopic?.classificationNote : undefined);
+
+  if (isNodeSpoilerHidden) {
+    return (
+      <aside
+        aria-label="Topic details"
+        className="absolute inset-y-0 right-0 z-20 flex w-full max-w-sm flex-col border-l border-white/[0.07] bg-[#14171D] p-6 shadow-2xl lg:static lg:w-96 lg:shadow-none"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <span className="text-[11px] font-medium uppercase tracking-wider text-[#999BA5]">
+              Hidden
+            </span>
+            <h2 className="font-editorial mt-1.5 text-2xl font-normal text-[#F0EFEA]">
+              Spoiler hidden
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close topic panel"
+            className="rounded-lg border border-white/[0.08] bg-[#191B21] p-1.5 text-[#999BA5] hover:text-[#F0EFEA] lg:hidden"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="mt-5 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-4 text-xs space-y-3">
+          <div className="flex items-start gap-2 text-amber-200">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+            <span>
+              This topic is hidden under your active spoiler policy.
+            </span>
+          </div>
+          <p className="text-[11px] leading-relaxed text-[#999BA5]">
+            {SPOILER_DISCLAIMER}
+          </p>
+          {onRevealSpoiler && (
+            <button
+              type="button"
+              onClick={() => onRevealSpoiler(selectedNode.id)}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/15 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-400/25"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              Reveal this topic
+            </button>
+          )}
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside

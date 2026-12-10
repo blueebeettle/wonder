@@ -1,6 +1,6 @@
-# Rabbit Hole Lore Pack Guide
+# Wonder Lore Pack Guide
 
-Rabbit Hole supports modular, source-backed **Lore Packs** for structured fictional universes and mythological traditions. Lore packs are plain TypeScript/JSON data structures—completely independent of React Flow layout coordinates—validated deterministically at load time.
+Wonder supports modular, source-backed **Lore Packs** for structured fictional universes and mythological traditions. Lore packs are plain TypeScript/JSON data structures—completely independent of React Flow layout coordinates—validated deterministically at load time.
 
 ---
 
@@ -60,7 +60,7 @@ Defined in `src/types/lorePack.ts`:
 ## 3. Canonical Mappings & Continuity Rules
 
 - **Verify Q-IDs**: Only add `wikidataId` when you have verified the exact Wikidata entity (e.g., `Q477948` for Monkey D. Luffy, `Q28667972` for One Piece manga). Leave `wikidataId` omitted for local-only entities.
-- **Never Merge by Name**: Rabbit Hole merges local pack entities with Wikimedia entities only via verified `wikidataId` or explicit reviewed mappings—never by title matching.
+- **Never Merge by Name**: Wonder merges local pack entities with Wikimedia entities only via verified `wikidataId` or explicit reviewed mappings—never by title matching.
 - **Continuity Separation**: Keep adaptations and traditions distinct via `continuity` (e.g. `Manga` vs. `Anime adaptation`, or `Homeric tradition` vs. `Hesiodic tradition`). For mythology, avoid imposing a single universal canon (`not-applicable` or `interpretive`).
 
 ---

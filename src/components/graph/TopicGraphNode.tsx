@@ -32,8 +32,12 @@ export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
     isExpanded,
     expansionStatus = isExpanded ? 'expanded' : 'unexpanded',
     isNewlyAdded = false,
+    isSpoilerHidden = false,
     onExpand,
   } = data;
+
+  const displayCategory = isSpoilerHidden ? 'Hidden' : category;
+  const displayTitle = isSpoilerHidden ? 'Spoiler hidden' : title;
 
   const baseBorder = isCentral
     ? 'border-[#8B7CF6]/70 bg-[#181C26]'
@@ -77,12 +81,12 @@ export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
               isCentral ? 'bg-[#8B7CF6]' : getCategoryAccent(category, mode)
             }`}
           />
-          <span className="truncate text-[10px] font-medium uppercase tracking-wider text-[#9CA3AF]">
-            {category}
+          <span className="truncate text-[10px] font-medium uppercase tracking-wider text-[#999BA5]">
+            {displayCategory}
           </span>
         </div>
 
-        {!isCentral && canExpand && (
+        {!isCentral && canExpand && !isSpoilerHidden && (
           <button
             type="button"
             onClick={(e) => {
@@ -138,13 +142,15 @@ export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
       </div>
 
       <p
-        className={`mt-1.5 leading-snug text-[#F2EFE9] ${
+        className={`mt-1.5 leading-snug ${
+          isSpoilerHidden ? 'italic text-[#999BA5]' : 'text-[#F0EFEA]'
+        } ${
           isCentral
             ? 'font-editorial text-[19px] font-normal tracking-tight'
             : 'text-[13px] font-medium'
         }`}
       >
-        {title}
+        {displayTitle}
       </p>
     </div>
   );

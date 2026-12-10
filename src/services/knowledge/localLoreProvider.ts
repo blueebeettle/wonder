@@ -248,6 +248,7 @@ export class LocalLoreProvider implements KnowledgeProvider {
             provider: 'lore-pack',
             universeName: pack.metadata.universeName,
             wikidataId: entity.wikidataId,
+            spoilerStatus: entity.spoilerMetadata.status,
           },
         });
       }

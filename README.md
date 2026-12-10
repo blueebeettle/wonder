@@ -1,32 +1,29 @@
-# React + TypeScript + Vite
+# Wonder
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+> **Follow your curiosity.**
 
-Currently, two official plugins are available:
+Wonder is an interactive knowledge discovery platform for exploring real-world topics, fictional universes, and mythological traditions through connected concepts and source-backed relationships.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Features
 
-## React Compiler
+- **Live Knowledge Search**: Debounced Wikipedia search in Real World mode and combined Lore Pack + Wikipedia search in Fictional Worlds mode.
+- **Interactive Knowledge Graph**: Powered by `@xyflow/react` and `elkjs`, with incremental outward branch expansion, collision avoidance, parallel relationship curves, and edge inspection.
+- **Universe-Aware Lore Packs**: Validated, source-backed local lore packs (`One Piece`, `Greek Mythology`) with explicit perspectives (`Real-World`, `In-Universe`, `Mythological`), category filters, and best-effort spoiler policies (`Cautious`, `Balanced`, `Unrestricted`).
+- **Dual Source Attribution**: Preserves separate provenance for Wikipedia summaries (`CC BY-SA 4.0`), Wikidata claims (`CC0 1.0`), per-image Wikimedia Commons licenses, and local lore packs.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Development
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+### Verification
+
+```bash
+npm run build
+npm run lint
+node --test tests/*.test.ts
+```
+
+See [docs/LORE_PACKS.md](docs/LORE_PACKS.md) for contributor guidelines on creating and validating lore packs.

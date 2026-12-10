@@ -36,11 +36,11 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
     universeName: 'One Piece universe',
     universeDescription:
       'Maritime fictional world divided into four Blues by the Red Line and bisected by the Grand Line.',
-    maintainers: ['Rabbit Hole Contributors'],
+    maintainers: ['Wonder Contributors'],
     license: {
       name: 'CC BY-SA 4.0',
       url: 'https://creativecommons.org/licenses/by-sa/4.0/',
-      attributionText: 'Rabbit Hole Curated Lore Pack (CC BY-SA 4.0)',
+      attributionText: 'Wonder Curated Lore Pack (CC BY-SA 4.0)',
     },
     sources: [WIKI_OP_SOURCE, WIKIDATA_OP_SOURCE],
   },
@@ -89,6 +89,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
     },
     {
       id: 'roronoa-zoro',
+      wikidataId: 'Q858432',
       name: 'Roronoa Zoro',
       aliases: ['Pirate Hunter Zoro', 'Zoro'],
       description:
@@ -156,6 +157,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
     },
     {
       id: 'grand-line',
+      wikidataId: 'Q3817136',
       name: 'Grand Line',
       aliases: ['Paradise and New World'],
       description:
@@ -169,6 +171,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
     },
     {
       id: 'thousand-sunny',
+      wikidataId: 'Q1154525',
       name: 'Thousand Sunny',
       aliases: ['Sunny'],
       description:
@@ -182,6 +185,7 @@ export const ONE_PIECE_LORE_PACK: LorePack = {
     },
     {
       id: 'devil-fruits',
+      wikidataId: 'Q1156774',
       name: 'Devil Fruits',
       aliases: ['Akuma no Mi'],
       description:

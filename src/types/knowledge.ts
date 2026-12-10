@@ -45,6 +45,8 @@ export type ExplorationPerspective =
 
 export type SpoilerStatus = 'unknown' | 'contains-spoilers' | 'explicitly-marked';
 
+export type SpoilerPolicy = 'cautious' | 'balanced' | 'unrestricted';
+
 export interface FictionalUniverse {
   id: string;
   name: string;
@@ -111,6 +113,7 @@ export interface KnowledgeSearchResult {
   provider: 'local-curated' | 'lore-pack' | 'wikipedia';
   universeName?: string;
   wikidataId?: string;
+  spoilerStatus?: SpoilerStatus;
   isDisambiguation?: boolean;
 }
 

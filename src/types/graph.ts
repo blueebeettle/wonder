@@ -8,6 +8,7 @@ import type {
   KnowledgeQualifier,
   KnowledgeReference,
   KnowledgeSource,
+  SpoilerStatus,
   StatementRank,
 } from './knowledge';
 
@@ -57,6 +58,7 @@ export interface GraphConceptNode {
   entitySource?: KnowledgeSource;
   loreSource?: KnowledgeSource;
   conflicts?: KnowledgeConflict[];
+  spoilerStatus?: SpoilerStatus;
   isCentral?: boolean;
   tags?: string[];
 }
@@ -75,6 +77,7 @@ export interface GraphRelationshipEdge {
   qualifiers?: KnowledgeQualifier[];
   references?: KnowledgeReference[];
   provenance?: KnowledgeSource;
+  spoilerStatus?: SpoilerStatus;
 }
 
 export interface NodeExpansionPayload {
@@ -105,6 +108,7 @@ export interface TopicNodeData extends Record<string, unknown> {
   isExpanded: boolean;
   expansionStatus?: NodeExpansionStatus;
   isNewlyAdded?: boolean;
+  isSpoilerHidden?: boolean;
   onExpand?: (nodeId: string) => void;
 }
 
@@ -114,6 +118,7 @@ export interface RelationshipEdgeData extends Record<string, unknown> {
   isSelected?: boolean;
   isHighlighted: boolean;
   isDimmed: boolean;
+  isSpoilerHidden?: boolean;
   parallelIndex?: number;
   parallelCount?: number;
   isParallelReversed?: boolean;

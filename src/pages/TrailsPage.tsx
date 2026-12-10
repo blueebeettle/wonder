@@ -16,7 +16,7 @@ export function TrailsPage() {
       <EmptyState
         icon={GitBranch}
         title="Your exploration journeys will appear here"
-        description="As you follow connections from one topic to another in the Explore workspace, Rabbit Hole will weave your path into a visual trail you can revisit anytime."
+        description="As you follow connections from one topic to another in the Explore workspace, Wonder will weave your path into a visual trail you can revisit anytime."
         actionLabel="Open Explore Workspace"
         actionTo="/explore"
         note="Trail recording will activate with the knowledge graph engine"

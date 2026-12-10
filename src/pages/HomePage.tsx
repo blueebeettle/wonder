@@ -26,19 +26,24 @@ import {
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { KnowledgeProviderError } from '../services/knowledge/KnowledgeProvider';
 import { localLoreProvider } from '../services/knowledge/localLoreProvider';
+import { DEFAULT_SPOILER_POLICY } from '../services/knowledge/spoilerPolicy';
 import { wikipediaProvider } from '../services/knowledge/wikipediaProvider';
 import type {
   DiscoveryMode,
   RecentExploration,
   Topic,
 } from '../types/discovery';
-import type { KnowledgeSearchResult } from '../types/knowledge';
+import type { KnowledgeSearchResult, SpoilerPolicy } from '../types/knowledge';
 
 export function HomePage() {
   const navigate = useNavigate();
   const [mode, setMode] = useLocalStorage<DiscoveryMode>(
     'rh.explorationMode',
     'real-world'
+  );
+  const [spoilerPolicy] = useLocalStorage<SpoilerPolicy>(
+    'rh.spoilerPolicy',
+    DEFAULT_SPOILER_POLICY
   );
   const [recentExplorations, setRecentExplorations] = useLocalStorage<
     RecentExploration[]
@@ -329,13 +334,12 @@ export function HomePage() {
           Follow your curiosity.
         </p>
 
-        <h1 className="font-editorial mt-5 text-4xl font-normal tracking-tight text-[#F2EFE9] sm:text-5xl lg:text-[54px] lg:leading-[1.1]">
-          Where will curiosity take you?
+        <h1 className="font-editorial mt-5 text-4xl font-normal tracking-tight text-[#F0EFEA] sm:text-5xl lg:text-[54px] lg:leading-[1.1]">
+          What makes you wonder?
         </h1>
 
-        <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-[#9CA3AF] sm:text-base">
-          Wander through interconnected ideas across science, history, and
-          fictional worlds—one quiet thread at a time.
+        <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-[#999BA5] sm:text-base">
+          Follow your curiosity through real and imagined worlds.
         </p>
 
         {/* Mode Selector */}
@@ -451,6 +455,8 @@ export function HomePage() {
                 isLoading={isSearching}
                 error={searchError}
                 activeIndex={activeIndex}
+                spoilerPolicy={spoilerPolicy}
+                isFictionalMode={mode === 'fictional'}
                 onSelect={openSearchResult}
                 onRetry={() => setRetryCounter((c) => c + 1)}
               />
