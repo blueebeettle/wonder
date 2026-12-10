@@ -7,6 +7,7 @@ import type {
   KnowledgeSearchResult,
   KnowledgeSource,
   KnowledgeTopic,
+  SpoilerStatus,
 } from '../../types/knowledge.ts';
 import type {
   LorePack,
@@ -47,6 +48,7 @@ export interface LoreResolvedBundle {
     perspective: LorePackRelationship['perspective'];
     targetEntity: LorePackEntity;
     continuity: string;
+    spoilerStatus: SpoilerStatus;
   }>;
 }
 
@@ -310,6 +312,7 @@ export class LocalLoreProvider implements KnowledgeProvider {
         perspective: rel.perspective,
         targetEntity,
         continuity: rel.continuity,
+        spoilerStatus: rel.spoilerMetadata.status,
         relationship: {
           id: `lore-rel:${pack.metadata.packId}:${rel.id}`,
           sourceId: entity.wikidataId ?? `lore:${pack.metadata.packId}:${entity.id}`,

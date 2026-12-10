@@ -7,6 +7,7 @@ import type {
 import type {
   KnowledgeRelationship,
   KnowledgeTopic,
+  SpoilerStatus,
   WikidataEnrichmentResult,
 } from '../../types/knowledge.ts';
 import {
@@ -73,6 +74,23 @@ export function areDescriptionsConflicting(
   }
 
   return tokensA.size >= 3 && tokensB.size >= 3 && overlap === 0;
+}
+
+const SPOILER_SEVERITY: Record<SpoilerStatus, number> = {
+  unknown: 1,
+  'contains-spoilers': 2,
+  'explicitly-marked': 3,
+};
+
+export function mergeSpoilerStatus(
+  a?: SpoilerStatus,
+  b?: SpoilerStatus
+): SpoilerStatus {
+  const statusA = a ?? 'unknown';
+  const statusB = b ?? 'unknown';
+  return SPOILER_SEVERITY[statusA] >= SPOILER_SEVERITY[statusB]
+    ? statusA
+    : statusB;
 }
 
 export interface MergedKnowledgeContext {
@@ -186,10 +204,10 @@ export function mergeLoreAndWikimediaKnowledge(params: {
     entitySource: wikidataSource,
     loreSource,
     conflicts: conflicts.length > 0 ? conflicts : undefined,
-    spoilerStatus:
-      loreBundle?.entity.spoilerMetadata.status ??
-      wikidataEnrichment?.fictionalMeta?.spoilerStatus ??
-      'unknown',
+    spoilerStatus: mergeSpoilerStatus(
+      loreBundle?.entity.spoilerMetadata.status,
+      wikidataEnrichment?.fictionalMeta?.spoilerStatus
+    ),
     isCentral: true,
   };
 
@@ -242,9 +260,6 @@ export function mergeLoreAndWikimediaKnowledge(params: {
       });
 
       if (!currentEdges.some((e) => e.id === edgeId)) {
-        const rawLoreRel = loreBundle.pack.relationships.find(
-          (r) => r.id === item.relationship.statementId
-        );
         currentEdges = [
           ...currentEdges,
           {
@@ -258,7 +273,7 @@ export function mergeLoreAndWikimediaKnowledge(params: {
             statementId: item.relationship.statementId,
             qualifiers: item.relationship.qualifiers,
             provenance: item.relationship.provenance,
-            spoilerStatus: rawLoreRel?.spoilerMetadata.status ?? 'unknown',
+            spoilerStatus: item.spoilerStatus,
           },
         ];
       }

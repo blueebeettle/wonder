@@ -22,18 +22,18 @@ import { getGraphDatasetForTopic } from '../data/graphs';
 import { SAMPLE_TOPICS } from '../data/topics';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import {
-  buildInitialDynamicGraphDataset,
-  DEFAULT_GRAPH_LIMITS,
-  mergeRelationshipsIntoGraph,
-} from '../services/knowledge/graphAdapter';
+  applyAsyncExpansionResult,
+  buildUnifiedTopicDataset,
+  mergeDatasetEnrichmentIntoWorkspaceState,
+} from '../services/knowledge/exploreEngine';
+import { DEFAULT_GRAPH_LIMITS } from '../services/knowledge/graphAdapter';
 import {
   CATEGORY_FILTER_LABELS,
   filterGraphByPerspectiveAndCategory,
   getAvailableCategoryFilters,
   type GraphCategoryFilter,
 } from '../services/knowledge/graphFilters';
-import { buildRelationshipEdgeId } from '../services/knowledge/graphIdentity';
-import { mergeLoreAndWikimediaKnowledge } from '../services/knowledge/knowledgeMerger';
+import { getVerifiedWikidataId } from '../services/knowledge/graphIdentity';
 import { KnowledgeProviderError } from '../services/knowledge/KnowledgeProvider';
 import {
   localLoreProvider,
@@ -44,8 +44,8 @@ import {
   shouldHideSpoiler,
   SPOILER_POLICY_OPTIONS,
 } from '../services/knowledge/spoilerPolicy';
+import { resolveNodeIdentityAndDetails } from '../services/knowledge/topicResolver';
 import { enrichTopicWithWikidata } from '../services/knowledge/wikidataEnrichment';
-import { wikidataProvider } from '../services/knowledge/wikidataProvider';
 import { wikipediaProvider } from '../services/knowledge/wikipediaProvider';
 import type { DiscoveryMode } from '../types/discovery';
 import type {
@@ -157,6 +157,9 @@ function ExploreWorkspace({
   );
   const panelScrollPositionsRef = useRef<Map<string, number>>(new Map());
   const activeSelectionRef = useRef<string>(dataset.rootTopicId);
+  const workspaceGenerationRef = useRef(0);
+  const inFlightExpansionsRef = useRef<Set<string>>(new Set());
+  const lazyAbortRef = useRef<AbortController | null>(null);
   const nodesRef = useRef<GraphConceptNode[]>(conceptNodes);
   const edgesRef = useRef<GraphRelationshipEdge[]>(relationshipEdges);
 
@@ -165,16 +168,41 @@ function ExploreWorkspace({
     edgesRef.current = relationshipEdges;
   }, [conceptNodes, relationshipEdges]);
 
+  useEffect(() => {
+    const abortRef = lazyAbortRef;
+    const inFlightRef = inFlightExpansionsRef;
+    return () => {
+      workspaceGenerationRef.current += 1;
+      abortRef.current?.abort();
+      inFlightRef.current.clear();
+    };
+  }, []);
+
+  // Merge incoming asynchronous root enrichment without resetting user state
+  useEffect(() => {
+    const merged = mergeDatasetEnrichmentIntoWorkspaceState({
+      currentNodes: nodesRef.current,
+      currentEdges: edgesRef.current,
+      incomingDataset: dataset,
+    });
+    nodesRef.current = merged.nodes;
+    edgesRef.current = merged.edges;
+    setConceptNodes(merged.nodes);
+    setRelationshipEdges(merged.edges);
+  }, [dataset]);
+
   const loadLazyDetailsForNode = useCallback(
     async (nodeId: string, forceRetry = false) => {
       activeSelectionRef.current = nodeId;
+      lazyAbortRef.current?.abort();
 
       if (!allowDynamicExpansion || nodeId === dataset.rootTopicId) {
         setLazyNodeDetails(null);
         return;
       }
 
-      if (!/^Q[1-9]\d*$/.test(nodeId)) {
+      const targetNode = nodesRef.current.find((n) => n.id === nodeId);
+      if (!targetNode) {
         setLazyNodeDetails(null);
         return;
       }
@@ -187,39 +215,110 @@ function ExploreWorkspace({
         }
       }
 
+      const controller = new AbortController();
+      lazyAbortRef.current = controller;
+      const gen = workspaceGenerationRef.current;
+
       setLazyNodeDetails({ nodeId, status: 'loading' });
 
       try {
-        const entity = await wikidataProvider.getEntity(nodeId);
-        if (activeSelectionRef.current !== nodeId) return;
+        const resolved = await resolveNodeIdentityAndDetails({
+          node: targetNode,
+          signal: controller.signal,
+          enrich: false,
+        });
 
-        const enwikiTitle = entity.sitelinks.enwiki?.title;
-        if (!enwikiTitle) {
+        if (
+          controller.signal.aborted ||
+          activeSelectionRef.current !== nodeId ||
+          workspaceGenerationRef.current !== gen
+        ) {
+          return;
+        }
+
+        // Update node metadata in place when canonical identity or Wikipedia summary is resolved
+        if (resolved.wikidataId || resolved.wikiTopic) {
+          const wikipediaSource =
+            resolved.wikiTopic?.sources.find((s) => s.provider === 'wikipedia') ??
+            resolved.wikiTopic?.sources[0];
+          const updatedNodes = nodesRef.current.map((n) => {
+            if (n.id !== nodeId) return n;
+            return {
+              ...n,
+              wikidataId: resolved.wikidataId ?? n.wikidataId,
+              summary: resolved.wikiTopic?.summary ?? n.summary,
+              summarySource: wikipediaSource ?? n.summarySource,
+              entitySource: resolved.wikidataUrl
+                ? {
+                    id: `wikidata:${resolved.wikidataId}`,
+                    provider: 'wikidata' as const,
+                    title: n.title,
+                    url: resolved.wikidataUrl,
+                    retrievedAt: new Date().toISOString(),
+                    license: 'CC0 1.0',
+                    licenseUrl:
+                      'https://creativecommons.org/publicdomain/zero/1.0/',
+                  }
+                : n.entitySource,
+            };
+          });
+          nodesRef.current = updatedNodes;
+          setConceptNodes(updatedNodes);
+        }
+
+        if (resolved.status === 'disambiguation') {
+          const disambigState: LazyNodeDetailsState = {
+            nodeId,
+            status: 'disambiguation',
+            topic: resolved.wikiTopic,
+            note: resolved.note,
+          };
+          lazyDetailsCacheRef.current.set(nodeId, disambigState);
+          setLazyNodeDetails(disambigState);
+          return;
+        }
+
+        if (resolved.status === 'unresolved') {
+          const unresolvedState: LazyNodeDetailsState = {
+            nodeId,
+            status: 'unresolved',
+            note: resolved.note,
+          };
+          lazyDetailsCacheRef.current.set(nodeId, unresolvedState);
+          setLazyNodeDetails(unresolvedState);
+          return;
+        }
+
+        if (resolved.status === 'wikidata-only') {
           const wikidataOnly: LazyNodeDetailsState = {
             nodeId,
             status: 'wikidata-only',
-            wikidataDescription: entity.description,
-            wikidataUrl: entity.source.url,
+            wikidataDescription: resolved.wikidataDescription,
+            wikidataUrl: resolved.wikidataUrl,
           };
           lazyDetailsCacheRef.current.set(nodeId, wikidataOnly);
           setLazyNodeDetails(wikidataOnly);
           return;
         }
 
-        const wikiTopic = await wikipediaProvider.getTopicByTitle(enwikiTitle);
-        if (activeSelectionRef.current !== nodeId) return;
-
         const readyState: LazyNodeDetailsState = {
           nodeId,
           status: 'ready',
-          topic: wikiTopic,
-          wikidataDescription: entity.description,
-          wikidataUrl: entity.source.url,
+          topic: resolved.wikiTopic,
+          wikidataDescription: resolved.wikidataDescription,
+          wikidataUrl: resolved.wikidataUrl,
         };
         lazyDetailsCacheRef.current.set(nodeId, readyState);
         setLazyNodeDetails(readyState);
       } catch (error) {
-        if (activeSelectionRef.current !== nodeId) return;
+        if (
+          controller.signal.aborted ||
+          activeSelectionRef.current !== nodeId ||
+          workspaceGenerationRef.current !== gen ||
+          (error instanceof KnowledgeProviderError && error.code === 'ABORTED')
+        ) {
+          return;
+        }
         const message =
           error instanceof Error
             ? error.message
@@ -245,44 +344,13 @@ function ExploreWorkspace({
 
   const handleExpandNode = useCallback(
     async (nodeId: string) => {
-      // Curated static expansion
-      const staticExpansion = dataset.expansions[nodeId];
-      if (staticExpansion) {
-        setLastExpandedNodeId(nodeId);
-        setExpandedNodeIds((prev) =>
-          prev.includes(nodeId) ? prev : [...prev, nodeId]
-        );
-        setNodeExpansionStatusMap((prev) => ({
-          ...prev,
-          [nodeId]: 'expanded',
-        }));
-
-        setConceptNodes((prev) => {
-          const existingIds = new Set(prev.map((n) => n.id));
-          const newNodes = staticExpansion.nodes.filter(
-            (n) => !existingIds.has(n.id)
-          );
-          return newNodes.length > 0 ? [...prev, ...newNodes] : prev;
-        });
-
-        setRelationshipEdges((prev) => {
-          const existingIds = new Set(prev.map((e) => e.id));
-          const newEdges = staticExpansion.edges.filter(
-            (e) => !existingIds.has(e.id)
-          );
-          return newEdges.length > 0 ? [...prev, ...newEdges] : prev;
-        });
-        return;
-      }
-
-      if (!allowDynamicExpansion) return;
+      const staticExpansion = dataset.expansions[nodeId] ?? null;
+      if (!allowDynamicExpansion && !staticExpansion) return;
 
       const targetNode = nodesRef.current.find((n) => n.id === nodeId);
-      const isWikidataNode = /^Q[1-9]\d*$/.test(nodeId);
-      const isLoreNode =
-        nodeId.startsWith('lore:') || Boolean(targetNode?.loreEntityId);
+      if (!targetNode) return;
 
-      if (!isWikidataNode && !isLoreNode) return;
+      if (inFlightExpansionsRef.current.has(nodeId)) return;
 
       const currentStatus = nodeExpansionStatusMap[nodeId] ?? 'unexpanded';
       if (
@@ -297,6 +365,8 @@ function ExploreWorkspace({
         return;
       }
 
+      const gen = workspaceGenerationRef.current;
+      inFlightExpansionsRef.current.add(nodeId);
       setNodeExpansionStatusMap((prev) => ({ ...prev, [nodeId]: 'loading' }));
       setExpansionErrors((prev) => {
         const next = { ...prev };
@@ -305,124 +375,81 @@ function ExploreWorkspace({
       });
 
       try {
-        let workingNodes = [...nodesRef.current];
-        let workingEdges = [...edgesRef.current];
-        let totalAdded = 0;
-
         // 1. Check local lore pack expansion first (works 100% offline)
-        const loreLookupId = targetNode?.loreEntityId ?? nodeId;
+        const loreLookupId =
+          targetNode.loreEntityId ??
+          getVerifiedWikidataId(nodeId, targetNode.wikidataId) ??
+          nodeId;
         const loreBundle = await localLoreProvider
           .resolveEntityBundle(loreLookupId)
           .catch(() => null);
 
-        if (loreBundle && loreBundle.relationships.length > 0) {
-          const existingIds = new Set(workingNodes.map((n) => n.id));
-          const existingEdgeIds = new Set(workingEdges.map((e) => e.id));
-          let loreAddedForNode = 0;
+        // 2. Resolve canonical identity & Wikidata enrichment if dynamic expansion is enabled
+        let resolvedEnrichment: WikidataEnrichmentResult | null = null;
+        let resolvedWikiTopic: KnowledgeTopic | undefined;
+        let networkError: unknown = null;
 
-          for (const item of loreBundle.relationships) {
-            const targetId =
-              item.targetEntity.wikidataId ??
-              `lore:${loreBundle.pack.metadata.packId}:${item.targetEntity.id}`;
-            if (targetId === nodeId) continue;
-
-            if (!existingIds.has(targetId)) {
-              if (loreAddedForNode >= DEFAULT_GRAPH_LIMITS.perExpansion) continue;
-              if (workingNodes.length >= DEFAULT_GRAPH_LIMITS.hardMaxNodes) break;
-
-              workingNodes.push({
-                id: targetId,
-                title: item.targetEntity.name,
-                category: item.targetEntity.category,
-                summary: item.targetEntity.description,
-                mode:
-                  item.targetEntity.category === 'Creative Work'
-                    ? 'real-world'
-                    : 'fictional',
-                fictionalCategory: item.targetEntity.category,
-                canonStatus: item.targetEntity.canonStatus,
-                continuity: item.targetEntity.continuity,
-                universeName: loreBundle.universe.name,
-                provenance: 'lore-pack',
-                wikidataId: item.targetEntity.wikidataId,
-                loreEntityId: `lore:${loreBundle.pack.metadata.packId}:${item.targetEntity.id}`,
-                source: item.relationship.provenance,
-                loreSource: item.relationship.provenance,
-              });
-              existingIds.add(targetId);
-              loreAddedForNode += 1;
-              totalAdded += 1;
-            }
-
-            const edgeId = buildRelationshipEdgeId({
-              sourceId: nodeId,
-              propertyId: item.relationship.propertyId,
-              targetId,
-            });
-            if (!existingEdgeIds.has(edgeId)) {
-              workingEdges.push({
-                id: edgeId,
-                source: nodeId,
-                target: targetId,
-                label: item.relationship.label,
-                propertyId: item.relationship.propertyId,
-                perspective: item.perspective,
-                continuity: item.continuity,
-                statementId: item.relationship.statementId,
-                qualifiers: item.relationship.qualifiers,
-                provenance: item.relationship.provenance,
-              });
-              existingEdgeIds.add(edgeId);
-              totalAdded += 1;
-            }
-          }
-        }
-
-        // 2. Enrich with Wikidata relationships when node has a Q-ID
-        const wikidataId = targetNode?.wikidataId ?? (isWikidataNode ? nodeId : null);
-        if (wikidataId) {
+        if (allowDynamicExpansion) {
           try {
-            const enrichment = await enrichTopicWithWikidata(wikidataId);
-            const remainingBudget = Math.max(
-              0,
-              DEFAULT_GRAPH_LIMITS.perExpansion - totalAdded
-            );
-            const merged = mergeRelationshipsIntoGraph({
-              currentNodes: workingNodes,
-              currentEdges: workingEdges,
-              sourceNodeId: nodeId,
-              relationships: enrichment.relationships,
-              maxNewNodes: remainingBudget,
-              limits: DEFAULT_GRAPH_LIMITS,
+            const resolved = await resolveNodeIdentityAndDetails({
+              node: targetNode,
+              enrich: true,
             });
-
-            workingNodes = merged.nodes.map((n) =>
-              n.id === nodeId
-                ? {
-                    ...n,
-                    mode: enrichment.contentMode,
-                    classification: enrichment.classification,
-                    category: n.loreSource
-                      ? n.category
-                      : enrichment.classificationLabel,
-                  }
-                : n
-            );
-            workingEdges = merged.edges;
-            totalAdded += merged.addedNodeCount + merged.addedEdgeCount;
-          } catch (wikiErr) {
-            // If local lore already expanded nodes, succeed gracefully offline
-            if (totalAdded === 0) {
-              throw wikiErr;
-            }
+            resolvedEnrichment = resolved.enrichment ?? null;
+            resolvedWikiTopic = resolved.wikiTopic;
+          } catch (err) {
+            networkError = err;
           }
         }
+
+        // Discard stale async results if graph was reset or unmounted
+        if (workspaceGenerationRef.current !== gen) {
+          return;
+        }
+
+        const hasOfflineSeed =
+          Boolean(staticExpansion) ||
+          Boolean(loreBundle && loreBundle.relationships.length > 0);
+        if (networkError && !hasOfflineSeed) {
+          throw networkError;
+        }
+
+        // Commit atomically against the latest nodesRef/edgesRef so concurrent expansions never overwrite each other
+        const applied = applyAsyncExpansionResult({
+          currentNodes: nodesRef.current,
+          currentEdges: edgesRef.current,
+          sourceNodeId: nodeId,
+          staticExpansion,
+          loreBundle,
+          wikidataEnrichment: resolvedEnrichment,
+          limits: DEFAULT_GRAPH_LIMITS,
+        });
+
+        let finalNodes = applied.nodes;
+        if (resolvedWikiTopic) {
+          const wikiSource =
+            resolvedWikiTopic.sources.find((s) => s.provider === 'wikipedia') ??
+            resolvedWikiTopic.sources[0];
+          finalNodes = finalNodes.map((n) =>
+            n.id === nodeId
+              ? {
+                  ...n,
+                  summary: resolvedWikiTopic?.summary ?? n.summary,
+                  summarySource: wikiSource ?? n.summarySource,
+                  wikidataId: resolvedWikiTopic?.wikidataId ?? n.wikidataId,
+                }
+              : n
+          );
+        }
+
+        nodesRef.current = finalNodes;
+        edgesRef.current = applied.edges;
 
         setLastExpandedNodeId(nodeId);
-        setConceptNodes(workingNodes);
-        setRelationshipEdges(workingEdges);
+        setConceptNodes(finalNodes);
+        setRelationshipEdges(applied.edges);
 
-        if (totalAdded === 0) {
+        if (applied.addedCount === 0) {
           setNodeExpansionStatusMap((prev) => ({
             ...prev,
             [nodeId]: 'exhausted',
@@ -437,18 +464,26 @@ function ExploreWorkspace({
           }));
         }
       } catch (error) {
+        if (workspaceGenerationRef.current !== gen) return;
         const message =
           error instanceof Error
             ? error.message
             : 'Unable to expand connections right now.';
         setNodeExpansionStatusMap((prev) => ({ ...prev, [nodeId]: 'failed' }));
         setExpansionErrors((prev) => ({ ...prev, [nodeId]: message }));
+      } finally {
+        inFlightExpansionsRef.current.delete(nodeId);
       }
     },
     [dataset.expansions, allowDynamicExpansion, nodeExpansionStatusMap]
   );
 
   const handleResetGraph = useCallback(() => {
+    workspaceGenerationRef.current += 1;
+    inFlightExpansionsRef.current.clear();
+    lazyAbortRef.current?.abort();
+    nodesRef.current = dataset.initialNodes;
+    edgesRef.current = dataset.initialEdges;
     setConceptNodes(dataset.initialNodes);
     setRelationshipEdges(dataset.initialEdges);
     setSelectedNodeId(dataset.rootTopicId);
@@ -594,7 +629,6 @@ function ExploreWorkspace({
     const set = new Set<string>();
     if (!showPerspectiveSelector) return set;
     for (const node of conceptNodes) {
-      if (node.isCentral) continue;
       const hide = shouldHideSpoiler({
         spoilerStatus: node.spoilerStatus,
         policy: spoilerPolicy,
@@ -684,8 +718,7 @@ function ExploreWorkspace({
 
   const selectedCanExpand =
     !selectedNode.isCentral &&
-    (Boolean(dataset.expansions[selectedNode.id]) ||
-      (allowDynamicExpansion && Boolean(selectedNode.wikidataId)));
+    (Boolean(dataset.expansions[selectedNode.id]) || allowDynamicExpansion);
 
   const selectedExpansionStatus: NodeExpansionStatus =
     nodeExpansionStatusMap[selectedNode.id] ??
@@ -826,16 +859,29 @@ function ExploreWorkspace({
             )}
 
             {(graphLimitReached || softWarningReached || noticeText) && (
-              <p className="flex items-center gap-1.5 text-xs text-[#9CA3AF]">
-                <Info className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
-                <span>
-                  {graphLimitReached
-                    ? `Graph safety limit reached (${DEFAULT_GRAPH_LIMITS.hardMaxNodes} nodes). Reset graph to explore a new branch.`
-                    : softWarningReached
-                      ? `Large graph (${conceptNodes.length}/${DEFAULT_GRAPH_LIMITS.hardMaxNodes} nodes).`
-                      : noticeText}
-                </span>
-              </p>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#9CA3AF]">
+                <p className="flex items-center gap-1.5">
+                  <Info className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
+                  <span>
+                    {graphLimitReached
+                      ? `Graph safety limit reached (${DEFAULT_GRAPH_LIMITS.hardMaxNodes} nodes). Reset graph to explore a new branch.`
+                      : softWarningReached
+                        ? `Large graph (${conceptNodes.length}/${DEFAULT_GRAPH_LIMITS.hardMaxNodes} nodes).`
+                        : noticeText}
+                  </span>
+                </p>
+                {!graphLimitReached &&
+                  (loadError || wikidataState.status === 'error') && (
+                    <button
+                      type="button"
+                      onClick={onRetry}
+                      className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#1A1E26] px-2 py-0.5 text-[11px] font-medium text-[#F2EFE9] hover:border-[#38BDF8]/40"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      Retry
+                    </button>
+                  )}
+              </div>
             )}
           </div>
         )}
@@ -1033,6 +1079,8 @@ function ExploreWorkspace({
             isEdgeSpoilerHidden={
               selectedEdge ? hiddenSpoilerEdgeIds.has(selectedEdge.id) : false
             }
+            hiddenSpoilerNodeIds={hiddenSpoilerNodeIds}
+            hiddenSpoilerEdgeIds={hiddenSpoilerEdgeIds}
             onRevealSpoiler={handleRevealSpoiler}
             onClose={onClosePanel}
             scrollPositionsRef={panelScrollPositionsRef}
@@ -1053,9 +1101,10 @@ export function ExplorePage() {
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
 
-  const [retrievedTopic, setRetrievedTopic] = useState<KnowledgeTopic | null>(
-    null
-  );
+  const [retrievedTopicState, setRetrievedTopicState] = useState<{
+    key: string;
+    topic: KnowledgeTopic;
+  } | null>(null);
   const [fetchState, setFetchState] = useState<{
     completedKey: string | null;
     error: string | null;
@@ -1073,68 +1122,11 @@ export function ExplorePage() {
     bundle: LoreResolvedBundle | null;
   }>({ key: null, bundle: null });
 
-  const isLoreTopicParam = Boolean(topicParam?.startsWith('lore:'));
-  const isWikiTopicParam = Boolean(topicParam?.startsWith('wiki:'));
-  const isRemoteQuery = !topicParam && Boolean(queryParam);
-
-  const remoteRequestKey = isWikiTopicParam
-    ? `id:${topicParam}:${retryTick}`
-    : isRemoteQuery
-      ? `q:${queryParam}:${retryTick}`
-      : null;
-
-  const isLoading =
-    remoteRequestKey !== null && fetchState.completedKey !== remoteRequestKey;
-  const loadError =
-    remoteRequestKey !== null && fetchState.completedKey === remoteRequestKey
-      ? fetchState.error
-      : null;
-
-  // Fetch Wikipedia topic when ?topic=wiki:... or ?q=...&mode=real-world is requested
-  useEffect(() => {
-    if (!remoteRequestKey) return;
-
-    const controller = new AbortController();
-
-    const request =
-      isWikiTopicParam && topicParam
-        ? wikipediaProvider.getTopicById(topicParam, {
-            signal: controller.signal,
-          })
-        : wikipediaProvider.getTopicByTitle(queryParam ?? '', {
-            signal: controller.signal,
-          });
-
-    request
-      .then((topic) => {
-        if (controller.signal.aborted) return;
-        setRetrievedTopic(topic);
-        setFetchState({ completedKey: remoteRequestKey, error: null });
-      })
-      .catch((error) => {
-        if (
-          controller.signal.aborted ||
-          (error instanceof KnowledgeProviderError && error.code === 'ABORTED')
-        ) {
-          return;
-        }
-        const message =
-          error instanceof Error
-            ? error.message
-            : 'Unable to load topic from Wikipedia.';
-        setFetchState({ completedKey: remoteRequestKey, error: message });
-      });
-
-    return () => {
-      controller.abort();
-    };
-  }, [remoteRequestKey, isWikiTopicParam, topicParam, queryParam]);
-
   const activeMode: DiscoveryMode | null =
     modeParam === 'real-world' || modeParam === 'fictional' ? modeParam : null;
 
   const curatedResolution = useMemo(() => {
-    if (topicParam && !topicParam.startsWith('wiki:')) {
+    if (topicParam && !topicParam.startsWith('wiki:') && !topicParam.startsWith('lore:')) {
       const byId = SAMPLE_TOPICS.find((t) => t.id === topicParam);
       if (byId) return { topic: byId, unmatchedFictional: false };
     }
@@ -1164,14 +1156,93 @@ export function ExplorePage() {
     };
   }, [topicParam, queryParam, activeMode]);
 
+  const isLoreTopicParam = Boolean(topicParam?.startsWith('lore:'));
+  const isWikiTopicParam = Boolean(topicParam?.startsWith('wiki:'));
+  const isRemoteQuery = !topicParam && Boolean(queryParam);
+  const isCuratedEntry = !isLoreTopicParam && !isWikiTopicParam && !isRemoteQuery;
+
+  const curatedWikidataId = isCuratedEntry
+    ? getVerifiedWikidataId(curatedResolution.topic.id)
+    : null;
+
+  const remoteRequestKey = isWikiTopicParam
+    ? `id:${topicParam}:${retryTick}`
+    : isRemoteQuery
+      ? `q:${queryParam}:${retryTick}`
+      : isCuratedEntry
+        ? `curated:${curatedResolution.topic.id}:${retryTick}`
+        : null;
+
+  const isLoading =
+    remoteRequestKey !== null && fetchState.completedKey !== remoteRequestKey;
+  const loadError =
+    remoteRequestKey !== null && fetchState.completedKey === remoteRequestKey
+      ? fetchState.error
+      : null;
+
+  // Unified Wikipedia lookup for live search, wiki: IDs, and curated topics
+  useEffect(() => {
+    if (!remoteRequestKey) return;
+
+    const controller = new AbortController();
+
+    const request =
+      isWikiTopicParam && topicParam
+        ? wikipediaProvider.getTopicById(topicParam, {
+            signal: controller.signal,
+          })
+        : isCuratedEntry
+          ? wikipediaProvider.getTopicByTitle(curatedResolution.topic.title, {
+              signal: controller.signal,
+            })
+          : wikipediaProvider.getTopicByTitle(queryParam ?? '', {
+              signal: controller.signal,
+            });
+
+    request
+      .then((topic) => {
+        if (controller.signal.aborted) return;
+        setRetrievedTopicState({ key: remoteRequestKey, topic });
+        setFetchState({ completedKey: remoteRequestKey, error: null });
+      })
+      .catch((error) => {
+        if (
+          controller.signal.aborted ||
+          (error instanceof KnowledgeProviderError && error.code === 'ABORTED')
+        ) {
+          return;
+        }
+        const message =
+          error instanceof Error
+            ? error.message
+            : 'Unable to load topic from Wikipedia.';
+        setFetchState({ completedKey: remoteRequestKey, error: message });
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    remoteRequestKey,
+    isWikiTopicParam,
+    isCuratedEntry,
+    curatedResolution.topic.title,
+    topicParam,
+    queryParam,
+  ]);
+
+  const retrievedTopic =
+    remoteRequestKey && retrievedTopicState?.key === remoteRequestKey
+      ? retrievedTopicState.topic
+      : null;
+
   const usingRetrievedTopic =
-    (isWikiTopicParam || isRemoteQuery) && retrievedTopic !== null;
+    (isWikiTopicParam || isRemoteQuery || isCuratedEntry) &&
+    retrievedTopic !== null;
 
   const loreLookupKey = isLoreTopicParam
     ? topicParam
-    : usingRetrievedTopic && retrievedTopic?.wikidataId
-      ? retrievedTopic.wikidataId
-      : null;
+    : retrievedTopic?.wikidataId ?? curatedWikidataId ?? null;
 
   useEffect(() => {
     if (!loreLookupKey) return;
@@ -1204,10 +1275,10 @@ export function ExplorePage() {
     activeLoreBundle?.entity.wikidataId ??
     (usingRetrievedTopic && retrievedTopic?.wikidataId
       ? retrievedTopic.wikidataId
-      : null);
+      : curatedWikidataId);
 
   const wikidataRequestKey = activeWikidataId
-    ? `${activeLoreBundle?.topic.id ?? retrievedTopic?.id}:${activeWikidataId}`
+    ? `${activeLoreBundle?.topic.id ?? retrievedTopic?.id ?? curatedResolution.topic.id}:${activeWikidataId}:${retryTick}`
     : null;
 
   useEffect(() => {
@@ -1248,7 +1319,7 @@ export function ExplorePage() {
   }, [activeWikidataId, wikidataRequestKey]);
 
   const wikidataState: WikidataPanelState = useMemo(() => {
-    if (!usingRetrievedTopic && !activeLoreBundle) {
+    if (!usingRetrievedTopic && !activeLoreBundle && !isCuratedEntry) {
       return { status: 'idle', data: null, error: null };
     }
     if (!activeWikidataId) {
@@ -1264,53 +1335,64 @@ export function ExplorePage() {
   }, [
     usingRetrievedTopic,
     activeLoreBundle,
+    isCuratedEntry,
     activeWikidataId,
     wikidataRequestKey,
     wikidataResultState,
   ]);
 
   const activeEnrichment =
-    (usingRetrievedTopic || Boolean(activeLoreBundle)) &&
+    (usingRetrievedTopic || Boolean(activeLoreBundle) || isCuratedEntry) &&
     wikidataState.status === 'ready' &&
     wikidataState.data?.entity.id === activeWikidataId
       ? wikidataState.data
       : null;
 
-  const usingDynamicOrLore = usingRetrievedTopic || Boolean(activeLoreBundle);
+  const usingDynamicOrLore =
+    usingRetrievedTopic || Boolean(activeLoreBundle) || isCuratedEntry;
+
+  const curatedDataset = useMemo(
+    () =>
+      isCuratedEntry ? getGraphDatasetForTopic(curatedResolution.topic) : null,
+    [isCuratedEntry, curatedResolution.topic]
+  );
 
   const activeDataset = useMemo(() => {
-    if (activeLoreBundle) {
-      return mergeLoreAndWikimediaKnowledge({
-        loreBundle: activeLoreBundle,
-        wikiTopic: usingRetrievedTopic ? retrievedTopic : null,
-        wikidataEnrichment: activeEnrichment,
-        limits: DEFAULT_GRAPH_LIMITS,
-      }).dataset;
+    if (
+      !curatedDataset &&
+      !activeLoreBundle &&
+      !(usingRetrievedTopic && retrievedTopic)
+    ) {
+      return null;
     }
-    if (usingRetrievedTopic && retrievedTopic) {
-      return buildInitialDynamicGraphDataset(
-        retrievedTopic,
-        activeEnrichment,
-        DEFAULT_GRAPH_LIMITS
-      );
-    }
-    return getGraphDatasetForTopic(curatedResolution.topic);
+    return buildUnifiedTopicDataset({
+      curatedDataset,
+      loreBundle: activeLoreBundle,
+      wikiTopic: usingRetrievedTopic ? retrievedTopic : null,
+      wikidataEnrichment: activeEnrichment,
+      limits: DEFAULT_GRAPH_LIMITS,
+    });
   }, [
+    curatedDataset,
     activeLoreBundle,
     usingRetrievedTopic,
     retrievedTopic,
     activeEnrichment,
-    curatedResolution.topic,
   ]);
 
   const handleSelectCuratedTopic = (topicId: string) => {
     const exists = SAMPLE_TOPICS.some((t) => t.id === topicId);
     if (!exists) return;
-    setRetrievedTopic(null);
+    setRetrievedTopicState(null);
     setFetchState({ completedKey: null, error: null });
     setWikidataResultState({ completedKey: null, data: null, error: null });
     setSearchParams({ topic: topicId });
   };
+
+  const isLoreLoading =
+    isLoreTopicParam &&
+    loreLookupKey !== null &&
+    loreBundleState.key !== loreLookupKey;
 
   if ((isWikiTopicParam || isRemoteQuery) && !retrievedTopic) {
     return (
@@ -1389,8 +1471,57 @@ export function ExplorePage() {
     );
   }
 
+  if (!activeDataset) {
+    return (
+      <div className="flex h-full min-h-[calc(100vh-3.5rem)] flex-col md:min-h-screen">
+        <div className="flex items-center justify-between border-b border-white/[0.07] bg-[#12151B] px-4 py-3 sm:px-6">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1A1E26] px-2.5 py-1.5 text-xs font-medium text-[#9CA3AF] transition-colors hover:text-[#F2EFE9]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Home
+          </Link>
+          <span className="text-xs text-[#6B7280]">Lore Pack Lookup</span>
+        </div>
+
+        <div className="bg-dot-grid flex flex-1 flex-col items-center justify-center bg-[#0F1115] px-6 text-center">
+          {isLoreLoading ? (
+            <div className="flex flex-col items-center gap-3">
+              <Loader2 className="h-6 w-6 animate-spin text-[#8B7CF6]" />
+              <p className="text-sm text-[#F2EFE9]">
+                Loading lore pack entity…
+              </p>
+            </div>
+          ) : (
+            <div className="max-w-md rounded-2xl border border-white/[0.08] bg-[#15181E] p-6 shadow-xl">
+              <AlertCircle className="mx-auto h-6 w-6 text-amber-400" />
+              <h1 className="font-editorial mt-3 text-2xl font-normal text-[#F2EFE9]">
+                Topic could not be loaded
+              </h1>
+              <p className="mt-2 text-sm text-[#9CA3AF]">
+                This lore entity could not be resolved from bundled packs.
+              </p>
+              <div className="mt-5 flex justify-center">
+                <Link
+                  to="/"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#1A1E26] px-4 py-2 text-xs font-medium text-[#F2EFE9] hover:bg-[#212631]"
+                >
+                  Back to Home
+                </Link>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   let noticeText: string | null = null;
-  if (usingRetrievedTopic && retrievedTopic) {
+  if (isCuratedEntry && (loadError || wikidataState.status === 'error')) {
+    noticeText =
+      'Live enrichment unavailable (offline or network error) — showing curated seed graph.';
+  } else if (usingRetrievedTopic && retrievedTopic) {
     if (
       wikidataState.status === 'ready' &&
       activeEnrichment?.relationships.length === 0
@@ -1429,7 +1560,9 @@ export function ExplorePage() {
         ? activeLoreBundle.entity.category
         : undefined;
 
-  const workspaceKey = `${activeDataset.rootTopicId}:${activeEnrichment ? 'enriched' : 'base'}:${activeLoreBundle ? 'lore' : 'nolore'}`;
+  const workspaceKey = isCuratedEntry
+    ? `curated:${curatedResolution.topic.id}`
+    : `${topicParam ?? ''}:${queryParam ?? ''}:${modeParam ?? ''}`;
 
   return (
     <ExploreWorkspace
@@ -1446,10 +1579,8 @@ export function ExplorePage() {
             : null
       }
       wikidataState={wikidataState}
-      allowDynamicExpansion={usingDynamicOrLore}
-      activeCuratedId={
-        usingDynamicOrLore ? null : curatedFallback.id
-      }
+      allowDynamicExpansion={true}
+      activeCuratedId={isCuratedEntry ? curatedFallback.id : null}
       noticeText={noticeText}
       isLoading={isLoading}
       loadError={loadError}

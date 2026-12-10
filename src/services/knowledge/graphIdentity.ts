@@ -5,13 +5,45 @@ import type { ContentProvenance } from '../../types/knowledge';
  * Never merge entities solely by matching title strings.
  */
 export const CURATED_TO_WIKIDATA_ALIAS: Record<string, string> = {
+  // Core curated root topics
   'black-holes': 'Q589',
   'ancient-egypt': 'Q11768',
   'artificial-intelligence': 'Q11660',
   'the-ocean': 'Q9430',
   'one-piece': 'Q28667972',
   'greek-mythology': 'Q34726',
+  // Verified curated connected concepts
+  turing: 'Q7251',
+  attention: 'Q85810444',
+  'event-horizon': 'Q181741',
+  singularity: 'Q201721',
+  'accretion-disk': 'Q237604',
+  'general-relativity': 'Q11452',
+  'hawking-radiation': 'Q497396',
+  hawking: 'Q497396',
+  'neutron-stars': 'Q4202',
+  'gravitational-waves': 'Q190035',
+  rosetta: 'Q48584',
+  giza: 'Q37200',
+  mariana: 'Q510',
+  hydrothermal: 'Q867648',
+  odyssey: 'Q35160',
+  labyrinth: 'Q48963',
 };
+
+export function isValidWikidataId(value?: string | null): value is string {
+  return Boolean(value && /^Q[1-9]\d*$/.test(value));
+}
+
+export function getVerifiedWikidataId(
+  nodeId: string,
+  explicitWikidataId?: string | null
+): string | null {
+  if (isValidWikidataId(explicitWikidataId)) return explicitWikidataId;
+  if (isValidWikidataId(nodeId)) return nodeId;
+  const alias = CURATED_TO_WIKIDATA_ALIAS[nodeId];
+  return isValidWikidataId(alias) ? alias : null;
+}
 
 export function resolveCanonicalNodeId(params: {
   wikidataId?: string;

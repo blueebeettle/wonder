@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
 import {
   DEFAULT_SPOILER_POLICY,
   shouldHideSpoiler,
@@ -70,20 +70,34 @@ export function SearchSuggestions({
         <ul className="divide-y divide-white/[0.05]">
           {results.map((result, index) => {
             const isActive = index === activeIndex;
-            const hideDescription = shouldHideSpoiler({
+            const isFictionalContext =
+              isFictionalMode && result.provider !== 'local-curated';
+            const isProtected = shouldHideSpoiler({
               spoilerStatus: result.spoilerStatus,
               policy: spoilerPolicy,
-              isFictionalContext: isFictionalMode && result.provider !== 'local-curated',
+              isFictionalContext,
             });
+            const hideTitle =
+              isProtected &&
+              (result.spoilerStatus === 'contains-spoilers' ||
+                result.spoilerStatus === 'explicitly-marked');
+            const displayTitle = hideTitle ? 'Spoiler hidden' : result.title;
+            const accessibleLabel = hideTitle
+              ? 'Protected spoiler topic'
+              : isProtected
+                ? `${result.title} — preview hidden by ${spoilerPolicy} spoiler policy`
+                : result.title;
             return (
               <li
                 key={result.id}
                 id={`search-suggestion-${index}`}
                 role="option"
                 aria-selected={isActive}
+                aria-label={accessibleLabel}
               >
                 <button
                   type="button"
+                  aria-label={accessibleLabel}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onSelect(result)}
                   className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
@@ -92,7 +106,14 @@ export function SearchSuggestions({
                       : 'hover:bg-[#1A1E26]'
                   }`}
                 >
-                  {result.thumbnail ? (
+                  {isProtected ? (
+                    <div
+                      aria-hidden="true"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-400/25 bg-amber-400/10 text-amber-300"
+                    >
+                      <ShieldAlert className="h-4 w-4" />
+                    </div>
+                  ) : result.thumbnail ? (
                     <img
                       src={result.thumbnail.url}
                       alt=""
@@ -106,8 +127,12 @@ export function SearchSuggestions({
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-medium text-[#F2EFE9]">
-                        {result.title}
+                      <span
+                        className={`truncate text-sm font-medium ${
+                          hideTitle ? 'italic text-[#999BA5]' : 'text-[#F2EFE9]'
+                        }`}
+                      >
+                        {displayTitle}
                       </span>
                       {result.provider === 'local-curated' && (
                         <span className="shrink-0 rounded-full border border-[#8B7CF6]/35 bg-[#8B7CF6]/12 px-2 py-0.5 text-[10px] font-medium text-[#A89CF8]">
@@ -119,15 +144,17 @@ export function SearchSuggestions({
                           Lore Pack
                         </span>
                       )}
-                      {result.isDisambiguation && (
+                      {result.isDisambiguation && !hideTitle && (
                         <span className="shrink-0 rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
                           Disambiguation
                         </span>
                       )}
                     </div>
-                    {hideDescription ? (
+                    {isProtected ? (
                       <p className="mt-0.5 truncate text-xs italic text-[#999BA5]">
-                        Description hidden by {spoilerPolicy} spoiler policy
+                        {hideTitle
+                          ? `Topic hidden by ${spoilerPolicy} spoiler policy`
+                          : `Preview hidden by ${spoilerPolicy} spoiler policy`}
                       </p>
                     ) : (
                       result.description && (

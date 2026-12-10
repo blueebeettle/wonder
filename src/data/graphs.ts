@@ -1,6 +1,7 @@
 import type { Topic } from '../types/discovery';
 import type { KnowledgeGraphDataset } from '../types/graph';
 import type { KnowledgeTopic } from '../types/knowledge';
+import { getVerifiedWikidataId } from '../services/knowledge/graphIdentity.ts';
 
 const BLACK_HOLES_GRAPH: KnowledgeGraphDataset = {
   rootTopicId: 'black-holes',
@@ -735,10 +736,36 @@ const GRAPH_DATASETS: Record<string, KnowledgeGraphDataset> = {
   'one-piece': ONE_PIECE_GRAPH,
 };
 
+function attachCuratedMetadata(
+  dataset: KnowledgeGraphDataset
+): KnowledgeGraphDataset {
+  return {
+    ...dataset,
+    initialNodes: dataset.initialNodes.map((n) => ({
+      ...n,
+      provenance: n.provenance ?? 'curated-local',
+      wikidataId: getVerifiedWikidataId(n.id, n.wikidataId) ?? undefined,
+    })),
+    expansions: Object.fromEntries(
+      Object.entries(dataset.expansions).map(([key, exp]) => [
+        key,
+        {
+          nodes: exp.nodes.map((n) => ({
+            ...n,
+            provenance: n.provenance ?? 'curated-local',
+            wikidataId: getVerifiedWikidataId(n.id, n.wikidataId) ?? undefined,
+          })),
+          edges: exp.edges,
+        },
+      ])
+    ),
+  };
+}
+
 export function getGraphDatasetForTopic(topic: Topic): KnowledgeGraphDataset {
   const existing = GRAPH_DATASETS[topic.id];
   if (existing && existing.mode === topic.mode) {
-    return existing;
+    return attachCuratedMetadata(existing);
   }
 
   // Fallback dataset built from structured topic connections, keeping real-world & fictional separate
@@ -749,6 +776,8 @@ export function getGraphDatasetForTopic(topic: Topic): KnowledgeGraphDataset {
       category: 'Core Topic',
       mode: topic.mode,
       isCentral: true,
+      provenance: 'curated-local' as const,
+      wikidataId: getVerifiedWikidataId(topic.id) ?? undefined,
       summary: topic.summary,
       tags: topic.tags,
     },
@@ -757,6 +786,8 @@ export function getGraphDatasetForTopic(topic: Topic): KnowledgeGraphDataset {
       title: conn.title,
       category: topic.category,
       mode: topic.mode,
+      provenance: 'curated-local' as const,
+      wikidataId: getVerifiedWikidataId(conn.id) ?? undefined,
       summary: `${conn.title} — ${conn.relation} in the context of ${topic.title}.`,
     })),
   ];

@@ -41,10 +41,18 @@ export interface WikidataPanelState {
 
 export interface LazyNodeDetailsState {
   nodeId: string;
-  status: 'idle' | 'loading' | 'ready' | 'wikidata-only' | 'error';
+  status:
+    | 'idle'
+    | 'loading'
+    | 'ready'
+    | 'wikidata-only'
+    | 'disambiguation'
+    | 'unresolved'
+    | 'error';
   topic?: KnowledgeTopic;
   wikidataDescription?: string;
   wikidataUrl?: string;
+  note?: string;
   error?: string;
 }
 
@@ -67,6 +75,8 @@ interface TopicInfoPanelProps {
   onRetryLazyNodeDetails?: (nodeId: string) => void;
   isNodeSpoilerHidden?: boolean;
   isEdgeSpoilerHidden?: boolean;
+  hiddenSpoilerNodeIds?: Set<string>;
+  hiddenSpoilerEdgeIds?: Set<string>;
   onRevealSpoiler?: (itemId: string) => void;
   onClose: () => void;
   scrollPositionsRef?: React.MutableRefObject<Map<string, number>>;
@@ -119,6 +129,8 @@ export function TopicInfoPanel({
   onRetryLazyNodeDetails,
   isNodeSpoilerHidden = false,
   isEdgeSpoilerHidden = false,
+  hiddenSpoilerNodeIds,
+  hiddenSpoilerEdgeIds,
   onRevealSpoiler,
   onClose,
   scrollPositionsRef,
@@ -270,7 +282,9 @@ export function TopicInfoPanel({
                 Target Entity
               </span>
               <p className="mt-0.5 text-sm font-medium text-[#F2EFE9]">
-                {edgeTargetNode.title}
+                {hiddenSpoilerNodeIds?.has(edgeTargetNode.id)
+                  ? 'Spoiler hidden'
+                  : edgeTargetNode.title}
               </p>
             </button>
           </div>
@@ -571,6 +585,18 @@ export function TopicInfoPanel({
               {lazyNodeDetails.status === 'wikidata-only' && (
                 <p className="rounded-xl border border-white/[0.07] bg-[#181C24] px-3 py-2 text-[11px] text-[#9CA3AF]">
                   Wikidata-only entity — no English Wikipedia article is linked.
+                </p>
+              )}
+              {lazyNodeDetails.status === 'disambiguation' && (
+                <p className="rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-[11px] text-amber-200">
+                  {lazyNodeDetails.note ??
+                    'Matches a Wikipedia disambiguation page — canonical identity is unresolved.'}
+                </p>
+              )}
+              {lazyNodeDetails.status === 'unresolved' && (
+                <p className="rounded-xl border border-white/[0.07] bg-[#181C24] px-3 py-2 text-[11px] text-[#9CA3AF]">
+                  {lazyNodeDetails.note ??
+                    'No linked Wikipedia or Wikidata entry was found for this node.'}
                 </p>
               )}
               {lazyNodeDetails.status === 'error' && (
@@ -1003,31 +1029,75 @@ export function TopicInfoPanel({
           </h3>
           {connectedEntries.length > 0 ? (
             <ul className="mt-3 space-y-2">
-              {connectedEntries.map(({ node, relation, edgeId }) => (
-                <li key={edgeId}>
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#1A1E26] px-3.5 py-2.5 transition-colors hover:border-[#8B7CF6]/40 hover:bg-[#212631]">
-                    <button
-                      type="button"
-                      onClick={() => onSelectNode(node.id)}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <p className="truncate text-sm font-medium text-[#F2EFE9]">
-                        {node.title}
-                      </p>
-                      <p className="truncate text-xs text-[#6B7280]">
-                        {relation}
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectEdge?.(edgeId)}
-                      className="shrink-0 rounded-md border border-white/[0.08] bg-[#14171D] px-2 py-1 text-[10px] text-[#9CA3AF] hover:text-[#F2EFE9]"
-                    >
-                      Edge
-                    </button>
-                  </div>
-                </li>
-              ))}
+              {connectedEntries.map(({ node, relation, edgeId }) => {
+                const isConnectedNodeHidden =
+                  hiddenSpoilerNodeIds?.has(node.id) ?? false;
+                const isConnectedEdgeHidden =
+                  hiddenSpoilerEdgeIds?.has(edgeId) ?? false;
+                const displayNodeTitle = isConnectedNodeHidden
+                  ? 'Spoiler hidden'
+                  : node.title;
+                const displayRelation = isConnectedEdgeHidden
+                  ? 'Hidden relationship'
+                  : relation;
+                const revealTargetId = isConnectedNodeHidden
+                  ? node.id
+                  : edgeId;
+
+                return (
+                  <li key={edgeId}>
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#1A1E26] px-3.5 py-2.5 transition-colors hover:border-[#8B7CF6]/40 hover:bg-[#212631]">
+                      <button
+                        type="button"
+                        onClick={() => onSelectNode(node.id)}
+                        aria-label={
+                          isConnectedNodeHidden
+                            ? 'Inspect protected topic'
+                            : node.title
+                        }
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <p
+                          className={`truncate text-sm font-medium ${
+                            isConnectedNodeHidden
+                              ? 'italic text-[#999BA5]'
+                              : 'text-[#F2EFE9]'
+                          }`}
+                        >
+                          {displayNodeTitle}
+                        </p>
+                        <p className="truncate text-xs text-[#6B7280]">
+                          {displayRelation}
+                        </p>
+                      </button>
+                      {(isConnectedNodeHidden || isConnectedEdgeHidden) &&
+                        onRevealSpoiler && (
+                          <button
+                            type="button"
+                            onClick={() => onRevealSpoiler(revealTargetId)}
+                            aria-label="Reveal hidden connection"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-400/35 bg-amber-400/10 px-2 py-1 text-[10px] font-medium text-amber-200 hover:bg-amber-400/20"
+                          >
+                            <Eye className="h-3 w-3" />
+                            Reveal
+                          </button>
+                        )}
+                      <button
+                        type="button"
+                        onClick={() => onSelectEdge?.(edgeId)}
+                        aria-label={
+                          isConnectedEdgeHidden
+                            ? 'Inspect hidden relationship'
+                            : `Inspect ${relation} relationship`
+                        }
+                        className="shrink-0 rounded-md border border-white/[0.08] bg-[#14171D] px-2 py-1 text-[10px] text-[#9CA3AF] hover:text-[#F2EFE9]"
+                      >
+                        Edge
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <p className="mt-3 text-xs leading-relaxed text-[#6B7280]">

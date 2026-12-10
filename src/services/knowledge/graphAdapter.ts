@@ -10,6 +10,7 @@ import type {
 } from '../../types/knowledge';
 import {
   buildRelationshipEdgeId,
+  getVerifiedWikidataId,
   resolveCanonicalNodeId,
 } from './graphIdentity.ts';
 
@@ -116,6 +117,13 @@ export function mergeRelationshipsIntoGraph(params: {
 
   const existingNodeIds = new Set(params.currentNodes.map((n) => n.id));
   const existingEdgeIds = new Set(params.currentEdges.map((e) => e.id));
+  const wikidataToNodeId = new Map<string, string>();
+  for (const n of params.currentNodes) {
+    const qid = getVerifiedWikidataId(n.id, n.wikidataId);
+    if (qid && !wikidataToNodeId.has(qid)) {
+      wikidataToNodeId.set(qid, n.id);
+    }
+  }
 
   const nextNodes = [...params.currentNodes];
   const nextEdges = [...params.currentEdges];
@@ -125,16 +133,17 @@ export function mergeRelationshipsIntoGraph(params: {
   let hitHardLimit = nextNodes.length >= limits.hardMaxNodes;
 
   for (const rel of params.relationships) {
-    if (rel.targetId === params.sourceNodeId) continue;
+    const resolvedTargetId = wikidataToNodeId.get(rel.targetId) ?? rel.targetId;
+    if (resolvedTargetId === params.sourceNodeId) continue;
     if (!rel.targetLabel || !rel.label) continue;
 
     const edgeId = buildRelationshipEdgeId({
       sourceId: params.sourceNodeId,
       propertyId: rel.propertyId,
-      targetId: rel.targetId,
+      targetId: resolvedTargetId,
     });
 
-    const nodeAlreadyExists = existingNodeIds.has(rel.targetId);
+    const nodeAlreadyExists = existingNodeIds.has(resolvedTargetId);
 
     if (!nodeAlreadyExists) {
       if (addedNodeCount >= maxNewNodes) continue;
@@ -154,7 +163,7 @@ export function mergeRelationshipsIntoGraph(params: {
       };
 
       const newNode: GraphConceptNode = {
-        id: rel.targetId,
+        id: resolvedTargetId,
         title: rel.targetLabel,
         category: rel.label,
         summary:
@@ -167,10 +176,12 @@ export function mergeRelationshipsIntoGraph(params: {
         wikidataId: rel.targetId,
         source: entitySource,
         entitySource,
+        spoilerStatus: 'unknown',
       };
 
       nextNodes.push(newNode);
-      existingNodeIds.add(rel.targetId);
+      existingNodeIds.add(resolvedTargetId);
+      wikidataToNodeId.set(rel.targetId, resolvedTargetId);
       addedNodeCount += 1;
     }
 
@@ -178,7 +189,7 @@ export function mergeRelationshipsIntoGraph(params: {
       const newEdge: GraphRelationshipEdge = {
         id: edgeId,
         source: params.sourceNodeId,
-        target: rel.targetId,
+        target: resolvedTargetId,
         label: rel.label,
         propertyId: rel.propertyId,
         statementId: rel.statementId,
@@ -187,6 +198,7 @@ export function mergeRelationshipsIntoGraph(params: {
         qualifiers: rel.qualifiers,
         references: rel.references,
         provenance: rel.provenance,
+        spoilerStatus: 'unknown',
       };
       nextEdges.push(newEdge);
       existingEdgeIds.add(edgeId);
