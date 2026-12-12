@@ -35,6 +35,7 @@ import {
   getAvailableCategoryFilters,
   type GraphCategoryFilter,
 } from '../services/knowledge/graphFilters';
+import { describeKnowledgeNotice } from '../services/knowledge/knowledgeFreshness';
 import { preserveReviewedSummary } from '../services/knowledge/knowledgeMerger';
 import { groupEquivalentRelationships } from '../services/knowledge/relationshipGrouping';
 import { getVerifiedWikidataId } from '../services/knowledge/graphIdentity';
@@ -82,6 +83,8 @@ interface ExploreWorkspaceProps {
   allowDynamicExpansion: boolean;
   activeCuratedId: string | null;
   noticeText: string | null;
+  /** Retrying could improve what the notice describes (an expired saved copy, or a partial result). */
+  noticeRetryable?: boolean;
   isLoading: boolean;
   loadError: string | null;
   onRetry: () => void;
@@ -90,6 +93,11 @@ interface ExploreWorkspaceProps {
   onClosePanel: () => void;
   onSelectCuratedTopic: (topicId: string) => void;
 }
+
+const PARTIAL_EXPANSION_MESSAGE =
+  'Some Wikidata details could not be loaded, so connections for this topic may be missing. Try again when Wikidata can be reached.';
+const PARTIAL_EXPANSION_NOTE =
+  'Partial result: some Wikidata details could not be loaded, so more connections may exist.';
 
 function getHeaderBadge(mode: ContentMode, customLabel?: string) {
   if (mode === 'fictional') {
@@ -120,6 +128,7 @@ function ExploreWorkspace({
   allowDynamicExpansion,
   activeCuratedId,
   noticeText,
+  noticeRetryable = false,
   isLoading,
   loadError,
   onRetry,
@@ -146,6 +155,10 @@ function ExploreWorkspace({
     Record<string, NodeExpansionStatus>
   >({});
   const [expansionErrors, setExpansionErrors] = useState<
+    Record<string, string>
+  >({});
+  /** Per node: its connections were expanded from a partial Wikidata result, so some may be missing. */
+  const [expansionNotes, setExpansionNotes] = useState<
     Record<string, string>
   >({});
   const [perspective, setPerspective] = useState<ExplorationPerspective>('all');
@@ -384,6 +397,12 @@ function ExploreWorkspace({
         delete next[nodeId];
         return next;
       });
+      setExpansionNotes((prev) => {
+        if (!(nodeId in prev)) return prev;
+        const next = { ...prev };
+        delete next[nodeId];
+        return next;
+      });
 
       try {
         // 1. Check local lore pack expansion first (works 100% offline)
@@ -461,7 +480,16 @@ function ExploreWorkspace({
         setConceptNodes(finalNodes);
         setRelationshipEdges(applied.edges);
 
-        if (applied.addedCount === 0) {
+        // A partial Wikidata result must not be read as "nothing more to find": with nothing added the node stays
+        // retryable, and with something added it says that more connections may be missing.
+        const partialExpansion = Boolean(resolvedEnrichment?.partial);
+        if (applied.addedCount === 0 && partialExpansion) {
+          setNodeExpansionStatusMap((prev) => ({ ...prev, [nodeId]: 'failed' }));
+          setExpansionErrors((prev) => ({
+            ...prev,
+            [nodeId]: PARTIAL_EXPANSION_MESSAGE,
+          }));
+        } else if (applied.addedCount === 0) {
           setNodeExpansionStatusMap((prev) => ({
             ...prev,
             [nodeId]: 'exhausted',
@@ -474,6 +502,12 @@ function ExploreWorkspace({
             ...prev,
             [nodeId]: 'expanded',
           }));
+          if (partialExpansion) {
+            setExpansionNotes((prev) => ({
+              ...prev,
+              [nodeId]: PARTIAL_EXPANSION_NOTE,
+            }));
+          }
         }
       } catch (error) {
         if (workspaceGenerationRef.current !== gen) return;
@@ -838,7 +872,9 @@ function ExploreWorkspace({
                   </span>
                 </p>
                 {!graphLimitReached &&
-                  (loadError || wikidataState.status === 'error') && (
+                  (loadError ||
+                    wikidataState.status === 'error' ||
+                    noticeRetryable) && (
                     <button
                       type="button"
                       onClick={onRetry}
@@ -1038,6 +1074,7 @@ function ExploreWorkspace({
             canExpand={selectedCanExpand}
             expansionStatus={selectedExpansionStatus}
             expansionError={expansionErrors[selectedNode.id]}
+            expansionNote={expansionNotes[selectedNode.id]}
             graphLimitReached={graphLimitReached}
             onExpandNode={handleExpandNode}
             onSelectNode={handleSelectNode}
@@ -1227,7 +1264,14 @@ export function ExplorePage() {
         ) {
           return;
         }
-        const failure = classifyLookupError(error, '');
+        // Keep something editable in the recovery screen: the title behind a wiki: link, or the curated title.
+        const recoveryQuery =
+          isWikiTopicParam && topicParam
+            ? topicParam.slice('wiki:'.length).replace(/_/g, ' ')
+            : isCuratedEntry
+              ? curatedResolution.topic.title
+              : (queryParam ?? '');
+        const failure = classifyLookupError(error, recoveryQuery);
         const message =
           error instanceof Error
             ? error.message
@@ -1533,9 +1577,18 @@ export function ExplorePage() {
   }
 
   let noticeText: string | null = null;
+  let noticeRetryable = false;
+  // What is said about saved or incomplete knowledge: nothing for live data or an ordinary fresh saved copy.
+  const knowledgeNotice = describeKnowledgeNotice({
+    topicDelivery: usingRetrievedTopic ? retrievedTopic?.delivery : undefined,
+    wikidata: { status: wikidataState.status, data: wikidataState.data },
+  });
   if (isCuratedEntry && (loadError || wikidataState.status === 'error')) {
     noticeText =
       'Live enrichment unavailable (offline or network error) — showing curated seed graph.';
+  } else if (knowledgeNotice) {
+    noticeText = knowledgeNotice.text;
+    noticeRetryable = knowledgeNotice.retryable;
   } else if (usingRetrievedTopic && retrievedTopic) {
     if (
       wikidataState.status === 'ready' &&
@@ -1547,7 +1600,7 @@ export function ExplorePage() {
       noticeText = 'No Wikidata entity ID linked — central node view only.';
     } else if (wikidataState.status === 'error') {
       noticeText =
-        'Wikidata enrichment unavailable — showing Wikipedia summary.';
+        'Wikidata could not be reached — showing the Wikipedia summary only. Relationships are not available right now.';
     }
   } else if (curatedResolution.unmatchedFictional && queryParam) {
     noticeText = `No curated fictional world matched “${queryParam}”. Showing ${curatedResolution.topic.title}.`;
@@ -1597,6 +1650,7 @@ export function ExplorePage() {
       allowDynamicExpansion={true}
       activeCuratedId={isCuratedEntry ? curatedFallback.id : null}
       noticeText={noticeText}
+      noticeRetryable={noticeRetryable}
       isLoading={isLoading}
       loadError={loadError}
       onRetry={() => setRetryTick((t) => t + 1)}

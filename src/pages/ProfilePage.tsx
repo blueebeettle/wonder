@@ -1,4 +1,5 @@
 import { Globe, ShieldAlert, Sparkles, User } from 'lucide-react';
+import { KnowledgeStorageSection } from '../components/KnowledgeStorageSection';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import {
   DEFAULT_SPOILER_POLICY,
@@ -115,6 +116,8 @@ export function ProfilePage() {
             ))}
           </div>
         </section>
+
+        <KnowledgeStorageSection />
       </div>
     </div>
   );

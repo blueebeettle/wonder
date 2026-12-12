@@ -14,9 +14,15 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
+import {
+  describeIncompleteness,
+  describeKnowledgeFreshness,
+  type KnowledgeFreshnessNotice,
+} from '../../services/knowledge/knowledgeFreshness';
 import { getRelationshipEvidence } from '../../services/knowledge/relationshipGrouping';
 import {
   describeSpoilerStatus,
+  resolveStructuredRelationshipRedaction,
   SPOILER_DISCLAIMER,
   selectSpoilerSafeSummary,
 } from '../../services/knowledge/spoilerPolicy';
@@ -74,6 +80,8 @@ interface TopicInfoPanelProps {
   canExpand: boolean;
   expansionStatus: NodeExpansionStatus;
   expansionError?: string | null;
+  /** Shown for an expanded node whose Wikidata connections were incomplete (a partial result). */
+  expansionNote?: string | null;
   graphLimitReached?: boolean;
   onExpandNode: (nodeId: string) => void;
   onSelectNode: (nodeId: string) => void;
@@ -194,6 +202,7 @@ export function TopicInfoPanel({
   canExpand,
   expansionStatus,
   expansionError,
+  expansionNote,
   graphLimitReached = false,
   onExpandNode,
   onSelectNode,
@@ -521,6 +530,25 @@ export function TopicInfoPanel({
         ? selectedNode.source
         : undefined);
 
+  // What, if anything, to say about where this knowledge came from: nothing for live or recently saved data,
+  // a quiet dated tag for an older saved copy, an explicit warning for an expired copy served after a failure.
+  const wikipediaFreshness: KnowledgeFreshnessNotice =
+    describeKnowledgeFreshness(
+      isRetrievedRoot
+        ? knowledgeTopic?.delivery
+        : isLazyReady
+          ? lazyNodeDetails?.topic?.delivery
+          : undefined,
+      { source: 'Wikipedia' }
+    );
+  const wikidataFreshness: KnowledgeFreshnessNotice =
+    describeKnowledgeFreshness(
+      isRetrievedRoot
+        ? (enrichment?.delivery ?? enrichment?.entity.delivery)
+        : undefined,
+      { source: 'Wikidata' }
+    );
+
   const activeLoreSource =
     selectedNode.loreSource ??
     (selectedNode.source?.provider === 'lore-pack'
@@ -813,6 +841,14 @@ export function TopicInfoPanel({
             {expansionStatus === 'failed' && expansionError && (
               <p className="text-[11px] text-amber-300/90">{expansionError}</p>
             )}
+            {expansionStatus === 'expanded' && expansionNote && (
+              <p
+                data-expansion-note="partial"
+                className="text-[11px] text-amber-300/90"
+              >
+                {expansionNote}
+              </p>
+            )}
           </div>
         )}
 
@@ -966,31 +1002,80 @@ export function TopicInfoPanel({
 
             {wikidataState.status === 'ready' && enrichment && (
               <>
+                {wikidataFreshness.kind === 'stale' && (
+                  <p
+                    role="status"
+                    data-knowledge-freshness="stale"
+                    className="mt-2 text-[11px] text-amber-300/90"
+                  >
+                    {wikidataFreshness.text}
+                  </p>
+                )}
                 {enrichment.partial && (
-                  <p className="mt-2 text-[11px] text-amber-300/90">
-                    Partial result: some relationship labels could not be
-                    loaded.
+                  <p
+                    role="status"
+                    data-knowledge-partial="true"
+                    className="mt-2 text-[11px] leading-relaxed text-amber-300/90"
+                  >
+                    {describeIncompleteness(enrichment.incompleteReasons) ??
+                      'Partial result: some Wikidata details could not be loaded.'}{' '}
+                    The relationships shown are real, but the list may be
+                    incomplete.
                   </p>
                 )}
 
                 {enrichment.relationships.length > 0 ? (
                   <ul className="mt-3 space-y-2">
-                    {enrichment.relationships.map((rel) => (
-                      <li
-                        key={rel.id}
-                        className="rounded-lg border border-white/[0.06] bg-[#14171D] px-3 py-2"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-[#6B7280]">
-                          <span className="truncate">{rel.label}</span>
-                          <span className="font-mono text-[9px] text-[#525866]">
-                            {rel.propertyId}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-xs font-medium text-[#F2EFE9]">
-                          {rel.targetLabel}
-                        </p>
-                      </li>
-                    ))}
+                    {enrichment.relationships.map((rel) => {
+                      // Same protection as the graph and "Connected in Graph": a redacted target or relationship
+                      // is not named here either.
+                      const redaction = resolveStructuredRelationshipRedaction({
+                        targetId: rel.targetId,
+                        relationLabel: rel.label,
+                        connected: connectedEntries,
+                        hiddenNodeIds: hiddenSpoilerNodeIds,
+                        hiddenEdgeIds: hiddenSpoilerEdgeIds,
+                        policy: spoilerPolicy,
+                        isMythological:
+                          enrichment.classification === 'mythological',
+                        isFictionalContext,
+                      });
+                      return (
+                        <li
+                          key={rel.id}
+                          data-spoiler-hidden={
+                            redaction.hideTarget || redaction.hideRelation
+                              ? 'true'
+                              : undefined
+                          }
+                          className="rounded-lg border border-white/[0.06] bg-[#14171D] px-3 py-2"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-[#6B7280]">
+                            <span className="truncate">
+                              {redaction.hideRelation
+                                ? 'Hidden relationship'
+                                : rel.label}
+                            </span>
+                            {!redaction.hideRelation && (
+                              <span className="font-mono text-[9px] text-[#525866]">
+                                {rel.propertyId}
+                              </span>
+                            )}
+                          </div>
+                          <p
+                            className={`mt-0.5 text-xs font-medium ${
+                              redaction.hideTarget
+                                ? 'italic text-[#999BA5]'
+                                : 'text-[#F2EFE9]'
+                            }`}
+                          >
+                            {redaction.hideTarget
+                              ? 'Spoiler hidden'
+                              : rel.targetLabel}
+                          </p>
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : (
                   <p className="mt-2.5 text-[#6B7280]">
@@ -1087,6 +1172,18 @@ export function TopicInfoPanel({
                     </span>
                   )}
                 </p>
+                {wikipediaFreshness.kind !== 'none' && (
+                  <p
+                    data-knowledge-freshness={wikipediaFreshness.kind}
+                    className={
+                      wikipediaFreshness.kind === 'stale'
+                        ? 'text-[11px] leading-relaxed text-amber-300/90'
+                        : 'text-[11px] text-[#6B7280]'
+                    }
+                  >
+                    {wikipediaFreshness.text}
+                  </p>
+                )}
                 {activeWikipediaSource.license && (
                   <p>
                     Text license:{' '}
@@ -1132,6 +1229,14 @@ export function TopicInfoPanel({
                   <span className="text-[#F2EFE9]">Wikidata</span>{' '}
                   <span className="text-[#6B7280]">(CC0 1.0)</span>
                 </p>
+                {wikidataFreshness.kind === 'saved' && (
+                  <p
+                    data-knowledge-freshness="saved"
+                    className="text-[11px] text-[#6B7280]"
+                  >
+                    {wikidataFreshness.text}
+                  </p>
+                )}
                 {activeWikidataSource.url && (
                   <a
                     href={activeWikidataSource.url}

@@ -14,7 +14,7 @@
   - `npm run dev` — Start Vite dev server
   - `npm run build` — Run `tsc -b && vite build`
   - `npm run lint` — Run `oxlint`
-  - `node --test tests/*.test.ts` — Run all 8 deterministic Node test suites (77 tests)
+  - `node --test tests/*.test.ts` — Run all deterministic Node test suites
 
 ---
 
@@ -53,8 +53,8 @@
 ---
 
 ## Current Status & Documentation
-- **Latest completed stage**: **Independent Browser QA Corrections** (on top of Audit Batch 2; both uncommitted in the working tree on `main`, awaiting owner review).
-- **Immediate next task**: owner review / commit decision / independent browser re-test (see [docs/PENDING_TASKS.md](docs/PENDING_TASKS.md)); then Stage 3E. Do not start a new stage unprompted.
+- **Latest completed stage**: **Stage 3E.7 — Caching Milestone QA** (Stage 3E, persistent IndexedDB knowledge caching, is complete but uncommitted on `main`, awaiting owner review; the earlier Audit Batch 2 and Browser QA Corrections are committed as `10bde87`). A follow-up fix is included: the info panel's Structured Knowledge list now follows the spoiler policy (F1).
+- **Immediate next task**: owner review / commit decision for Stage 3E (see [docs/PENDING_TASKS.md](docs/PENDING_TASKS.md) for the caching limitations); then Stage 3F. Do not start a new stage unprompted.
 - **Detailed docs**:
   - [docs/HANDOVER.md](docs/HANDOVER.md) — Git state, setup, and recommended first actions
   - [docs/PENDING_TASKS.md](docs/PENDING_TASKS.md) — QA correction status, behaviour changes, and known limitations

@@ -1,8 +1,29 @@
 # Pending Tasks & Known Limitations
 
-## Status: Independent Browser QA Corrections — **implemented, awaiting owner review (uncommitted)**
+## Status: Stage 3E (Persistent Knowledge Caching) — **complete through 3E.7, uncommitted, awaiting owner review**
 
-All six findings from the independent ChatGPT Cloud Browser review (`1363 × 936`) were re-verified against the code and corrected. Each root cause below was **reproduced with the live Wikidata pipeline before fixing**. Nothing is committed; see [HANDOVER.md](HANDOVER.md) for the verification record and [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md) for the stage summary.
+Stages 3E.1–3E.7 are implemented and verified (274/274 tests, `tsc -b`, lint and build clean; real-browser check against actual IndexedDB). **Nothing from Stage 3E is committed or pushed.** See [HANDOVER.md](HANDOVER.md) for the verification record and [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md) for the stage summaries. Next: owner review → commit decision; then Stage 3F per [ROADMAP.md](ROADMAP.md). Do not start a new stage unprompted.
+
+### Caching limitations (Stage 3E, honest list)
+- **C1.** **No service worker and no fully offline application launch.** Saved *knowledge* survives failed Wikipedia/Wikidata requests, but the app's own HTML/JS must still be loadable. Image thumbnails are not cached by Wonder.
+- **C2.** **Failure scenarios were simulated.** The 3E.7 browser verification overrode `fetch` to reject (Wikipedia, Wikidata or both); no real network outage, no rate-limit (429) or 5xx response against the live services was tested in the browser (those paths are unit-tested only).
+- **C3.** **Cross-tab behaviour is best-effort.** The write-ordering guard and the memory caches are per tab. Two tabs can overwrite each other's records (last writer wins), a clear in one tab does not empty another tab's provider memory (it lasts until that tab reloads), and if another tab deletes or upgrades the database the connection degrades to memory-only for this tab (`CONNECTION_LOST`). Not tested with two real tabs.
+- **C4.** **Browser storage eviction.** IndexedDB is best-effort storage: the browser may evict it under storage pressure, and Wonder does not request persistent storage. Everything then silently reverts to live retrieval. The 50 MiB limit shown in Profile is Wonder's own budget, not a browser guarantee.
+- **C5.** **Batch reads do not refresh recency.** Wikidata batch lookups (labels, raw entities) read with `touch: false` to avoid a write per id, so a record used only through batches keeps its original `lastAccessedAt` and can be evicted by LRU while still in regular use. Single-record reads do refresh recency.
+- **C6.** **Degraded-mode reconnection needs a user action or a new request.** There are no `online`/`offline` listeners and no automatic retry: after a failure the app keeps showing saved data (with a notice) until the user presses Retry or opens something else. A slow cache is bypassed for 30 s after an over-budget read, and a Wikidata batch stops trying the network after one transient failure within that batch.
+- **C7.** **No background refresh.** Records are refreshed only when requested after they expire (24 h search results, 7 d summaries / entities / labels); expired records are kept as a fallback and served, with a notice, when the source cannot be reached.
+- **C8.** **Entities without an English label are never cached** (a label record requires a non-empty English label), so they are requested again on every cold load — one Wikidata request for Alan Turing. When that request fails, the result is reported as partial even though none of the displayed relationships were affected.
+- **C9.** **Durable clear depends on localStorage** (the `wonder.knowledgeCache.clearPending` marker). If localStorage is unavailable a failed clear is reported as `failed`, not `cleared`. `KnowledgeCache.clear()` now resolves `true` only when the clear was applied.
+- **C10.** **Offline classification can be less specific.** When type-hierarchy data cannot be fetched and is not saved, an entity can be classified from fewer claims; it is flagged partial, never guessed.
+
+### Findings from the 3E.7 browser check
+- **F1 (fixed after 3E.7; uncommitted).** The info panel's "Structured Knowledge" list ignored the spoiler policy: under Cautious the graph redacted unreviewed characters but the panel still named them (unchanged since `10bde87`, not caused by caching). It now follows the same protection as the graph and "Connected in Graph" (`resolveStructuredRelationshipRedaction`, `tests/structuredKnowledgeSpoilers.test.ts`). Known limits of the fix: a target that is not in the graph is judged as unreviewed (hidden in Cautious) and has no Reveal control; revealing a node names it here but its relationship stays "Hidden relationship" until that edge is revealed, exactly as in "Connected in Graph".
+
+---
+
+## Earlier status: Independent Browser QA Corrections — implemented and committed as `10bde87`
+
+All six findings from the independent ChatGPT Cloud Browser review (`1363 × 936`) were re-verified against the code and corrected. Each root cause below was **reproduced with the live Wikidata pipeline before fixing**.
 
 | # | Finding | Status | Root cause (verified) | Fix |
 |---|---|---|---|---|
@@ -33,7 +54,7 @@ All six findings from the independent ChatGPT Cloud Browser review (`1363 × 936
 6. **Edge groups are focusable too.** Keyboard users reach each relationship twice (the React Flow edge group, then its label button). Both inspect the same relationship; consolidating them is future polish.
 7. **Offline / timeout screens were verified by simulated failure**, not by a real network outage (the in-page `fetch` was made to reject, then restored; Retry recovered). Rate-limit and 5xx classification are covered by unit tests only.
 8. **Not verified in a real touch browser.** Mobile (`375×812`) and tablet (`768×1024`) were checked with the built-in browser's emulation; touch inspection relies on labels being plain buttons (no hover dependence) and was not tested on a physical device.
-9. **In-memory caching only**: no persistent IndexedDB cache yet (Stage 3E); refreshing clears retrieved Wikipedia/Wikidata data.
+9. **Caching**: persistent IndexedDB caching is implemented (Stage 3E); see the caching limitations (C1–C10) at the top of this file.
 10. **One Piece manga vs anime Q-IDs**: Wikidata `P1441` on `Q477948` references both manga (`Q28667972`) and anime (`Q710324`); curated `one-piece` aliases `Q28667972`.
 11. **ResizeObserver warning**: Chromium occasionally logs a harmless `ResizeObserver loop completed with undelivered notifications.` during synchronous React Flow node updates.
 12. **Spoiler protection boundary**: client-side best-effort display control only; no chapter/episode-level filtering.
@@ -50,4 +71,4 @@ All six findings from the independent ChatGPT Cloud Browser review (`1363 × 936
 
 ## Deferred Scope (do not implement without a new stage)
 - **Mobile Journey View, mobile navigation, focus mode, touch-friendly graph controls, collapsible panels** — approved long-term direction (Stages **3F.1–3F.3**); explicitly *not* part of Browser QA corrections.
-- **Persistent caching (3E)**, Wonder Reader, bookmarks/trails, AI features — see [ROADMAP.md](ROADMAP.md).
+- Wonder Reader, bookmarks/trails, AI features, background refresh and a service worker — see [ROADMAP.md](ROADMAP.md).

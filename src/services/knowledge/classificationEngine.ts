@@ -3,6 +3,12 @@ import type {
   EntityClassification,
   KnowledgeEntity,
 } from '../../types/knowledge';
+import {
+  createFreshnessTrace,
+  observeFreshKnowledge,
+  observeStaleKnowledge,
+  type FreshnessTrace,
+} from './knowledgeFreshness.ts';
 import { wikidataProvider } from './wikidataProvider.ts';
 
 const DISAMBIGUATION_QIDS = new Set([
@@ -110,10 +116,42 @@ export interface ClassificationOutput {
   classificationLabel: string;
   classificationNote: string;
   evidence: string[];
+  /** Present (true) only when the type hierarchy could not be fully read, so the label may be less specific. */
+  incomplete?: boolean;
 }
 
 const MAX_TRAVERSAL_DEPTH = 2;
-const subclassCache = new Map<string, string[]>();
+/**
+ * Parents of a type, remembered only until the saved records they were read from would expire, so this derived
+ * cache never outlives the knowledge it is built from.
+ */
+const subclassCache = new Map<string, { parents: string[]; freshUntil: number }>();
+/** Bumped by `clearClassificationCache()` so a lookup that began before a clear cannot repopulate the cache. */
+let subclassCacheGeneration = 0;
+
+/** Forgets the in-memory type-hierarchy cache (part of clearing saved knowledge). */
+export function clearClassificationCache(): void {
+  subclassCache.clear();
+  subclassCacheGeneration += 1;
+}
+
+/** Set while classifying: the type hierarchy could not be fully read, so the result may be less specific. */
+interface ClassificationReport {
+  incomplete: boolean;
+  /** Learns how fresh the type data used was (see `FreshnessTrace`). */
+  trace?: FreshnessTrace;
+}
+
+/** The remembered parents of `id`, unless they have expired. */
+function readSubclassCache(id: string): string[] | undefined {
+  const entry = subclassCache.get(id);
+  if (!entry) return undefined;
+  if (Date.now() >= entry.freshUntil) {
+    subclassCache.delete(id);
+    return undefined;
+  }
+  return entry.parents;
+}
 
 function extractTypeTargets(
   claims: Record<string, Array<{ rank?: string; mainsnak?: { snaktype?: string; datavalue?: { type?: string; value?: unknown } } }>> | undefined,
@@ -140,37 +178,70 @@ function extractTypeTargets(
 
 async function expandSubclassTypes(
   seedTypeIds: string[],
-  signal?: AbortSignal
+  signal: AbortSignal | undefined,
+  report: ClassificationReport
 ): Promise<Set<string>> {
   const visited = new Set<string>(seedTypeIds);
   let frontier = [...seedTypeIds];
+  /** Parents read during this call that must not outlive it (unreadable or from an expired saved copy). */
+  const local = new Map<string, string[]>();
 
   for (let depth = 0; depth < MAX_TRAVERSAL_DEPTH && frontier.length > 0; depth++) {
-    const uncached = frontier.filter((id) => !subclassCache.has(id));
+    const uncached: string[] = [];
+    for (const id of frontier) {
+      const remembered = subclassCache.get(id);
+      if (readSubclassCache(id) === undefined) uncached.push(id);
+      else if (remembered) observeFreshKnowledge(report.trace, remembered.freshUntil);
+    }
     if (uncached.length > 0) {
+      const generation = subclassCacheGeneration;
+      const batchTrace = createFreshnessTrace();
       try {
-        const batch = await wikidataProvider.getEntitiesLightBatch(
+        const outcome = await wikidataProvider.getEntitiesLightBatchDetailed(
           uncached,
           'claims',
-          signal
+          signal,
+          batchTrace
         );
+        if (batchTrace.freshUntil !== null) {
+          observeFreshKnowledge(report.trace, batchTrace.freshUntil);
+        }
+        if (batchTrace.staleSince !== null) {
+          observeStaleKnowledge(report.trace, batchTrace.staleSince);
+        }
+        const unresolved = new Set(outcome.unresolved);
+        const stale = new Set(outcome.stale);
+        // Expired saved copies are real data and fine to classify with; only types that could not be read at
+        // all make the result less specific.
+        if (unresolved.size > 0) report.incomplete = true;
         for (const id of uncached) {
-          const raw = batch[id];
+          if (unresolved.has(id)) continue; // never record "no parents" for a type that could not be read
+          const raw = outcome.values.get(id);
           const parents = extractTypeTargets(
             raw?.claims as Parameters<typeof extractTypeTargets>[0],
             'P279'
           );
-          subclassCache.set(id, parents);
+          if (
+            stale.has(id) ||
+            generation !== subclassCacheGeneration ||
+            batchTrace.freshUntil === null
+          ) {
+            local.set(id, parents);
+          } else {
+            subclassCache.set(id, { parents, freshUntil: batchTrace.freshUntil });
+          }
         }
       } catch {
-        // If subclass lookup fails, continue with already-known types
+        // If subclass lookup fails, continue with already-known types — and say the classification may be
+        // less specific than it would be with the full type hierarchy.
+        report.incomplete = true;
         break;
       }
     }
 
     const nextFrontier: string[] = [];
     for (const id of frontier) {
-      const parents = subclassCache.get(id) ?? [];
+      const parents = readSubclassCache(id) ?? local.get(id) ?? [];
       for (const parentId of parents) {
         if (!visited.has(parentId)) {
           visited.add(parentId);
@@ -186,7 +257,19 @@ async function expandSubclassTypes(
 
 export async function classifyWikidataEntity(
   entity: KnowledgeEntity,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  trace?: FreshnessTrace
+): Promise<ClassificationOutput> {
+  const report: ClassificationReport = { incomplete: false, trace };
+  const output = await classifyEntity(entity, signal, report);
+  // `incomplete` is only present when it applies, so complete results are unchanged.
+  return report.incomplete ? { ...output, incomplete: true } : output;
+}
+
+async function classifyEntity(
+  entity: KnowledgeEntity,
+  signal: AbortSignal | undefined,
+  report: ClassificationReport
 ): Promise<ClassificationOutput> {
   const directTypes = entity.entityTypeIds;
   const p1080Targets = entity.statements
@@ -217,7 +300,8 @@ export async function classifyWikidataEntity(
 
   const allTypes = await expandSubclassTypes(
     Array.from(new Set([...directTypes, ...directSubclasses])),
-    signal
+    signal,
+    report
   );
 
   // Check mythology BEFORE modern fictional entities so Greek/traditional myths are never mislabeled

@@ -6,6 +6,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
+import { describeKnowledgeFreshness } from '../services/knowledge/knowledgeFreshness';
 import {
   DEFAULT_SPOILER_POLICY,
   shouldHideSpoiler,
@@ -35,6 +36,12 @@ export function SearchSuggestions({
   onSelect,
   onRetry,
 }: SearchSuggestionsProps) {
+  // Suggestions from an expired saved copy (Wikipedia could not be reached) say so; live and fresh ones do not.
+  const staleNotice = describeKnowledgeFreshness(
+    results.find((result) => result.delivery?.origin === 'stale-cache')
+      ?.delivery,
+    { source: 'Wikipedia' }
+  );
   return (
     <div
       id="search-suggestions-listbox"
@@ -195,6 +202,15 @@ export function SearchSuggestions({
             );
           })}
         </ul>
+      )}
+
+      {!isLoading && !error && staleNotice.kind === 'stale' && (
+        <p
+          data-knowledge-freshness="stale"
+          className="border-t border-white/[0.05] px-4 py-2 text-[11px] leading-relaxed text-amber-300/90"
+        >
+          {staleNotice.text}
+        </p>
       )}
     </div>
   );

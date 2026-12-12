@@ -98,6 +98,28 @@ export interface KnowledgeSource {
   mediaLicenseNote?: string;
 }
 
+/**
+ * Where a piece of provider knowledge came from on this particular delivery:
+ *  - `live`: just retrieved from the provider's API
+ *  - `cache`: served from a saved copy that was still fresh
+ *  - `stale-cache`: served from an expired saved copy because the live request failed transiently
+ * It describes this delivery only; it is never stored with the saved copy itself.
+ */
+export type KnowledgeOrigin = 'live' | 'cache' | 'stale-cache';
+
+export interface KnowledgeDelivery {
+  origin: KnowledgeOrigin;
+  /** When the data was originally retrieved from the provider (ISO-8601), not when it was served. */
+  retrievedAt: string;
+}
+
+/** What could not be loaded when a Wikidata enrichment is incomplete. */
+export type KnowledgeIncompleteReason =
+  | 'relationships'
+  | 'relationship-labels'
+  | 'classification'
+  | 'universe';
+
 export interface KnowledgeTopic {
   id: string;
   title: string;
@@ -113,6 +135,8 @@ export interface KnowledgeTopic {
   provenance: ContentProvenance;
   isDisambiguation?: boolean;
   classificationNote?: string;
+  /** Set by the Wikipedia provider on every delivery; absent for curated and lore-pack topics. */
+  delivery?: KnowledgeDelivery;
 }
 
 export interface KnowledgeSearchResult {
@@ -125,6 +149,11 @@ export interface KnowledgeSearchResult {
   wikidataId?: string;
   spoilerStatus?: SpoilerStatus;
   isDisambiguation?: boolean;
+  /**
+   * Present only when the suggestion comes from an expired saved copy served because Wikipedia could not be
+   * reached (`origin: 'stale-cache'`). Live results and fresh saved copies carry none. Never persisted.
+   */
+  delivery?: KnowledgeDelivery;
 }
 
 export interface KnowledgeQualifier {
@@ -162,6 +191,8 @@ export interface KnowledgeEntity {
   statements: KnowledgeStatement[];
   source: KnowledgeSource;
   retrievedAt: string;
+  /** Set by the Wikidata provider on every `getEntity` delivery. */
+  delivery?: KnowledgeDelivery;
 }
 
 export interface KnowledgeRelationship {
@@ -192,5 +223,10 @@ export interface WikidataEnrichmentResult {
   relationships: KnowledgeRelationship[];
   fictionalMeta?: FictionalEntityMetadata;
   universe?: FictionalUniverse;
+  /** True when anything in `incompleteReasons` applies: what is shown must not be read as the full picture. */
   partial: boolean;
+  /** Why the result is partial; empty or absent when it is complete. */
+  incompleteReasons?: KnowledgeIncompleteReason[];
+  /** Where the entity behind this result came from (live, saved copy, or expired saved copy). */
+  delivery?: KnowledgeDelivery;
 }

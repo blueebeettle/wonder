@@ -67,8 +67,9 @@ export function classifyTemporaryLookupError(
         return {
           ...base,
           kind: 'offline',
+          // Not "you are offline": a failed request cannot tell a lost connection from a blocked or down host.
           message:
-            'You appear to be offline, so Wikipedia could not be checked. Your search is unchanged — reconnect and retry.',
+            'Wikipedia could not be reached — the connection may be down or blocked. Your search is unchanged: retry, or edit it.',
         };
       case 'TIMEOUT':
         return {

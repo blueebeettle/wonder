@@ -188,3 +188,58 @@ export function computeHiddenSpoilerIds(params: {
   }
   return { hiddenNodeIds, hiddenEdgeIds };
 }
+
+/**
+ * What the active policy hides of one raw Wikidata relationship, as listed under "Structured Knowledge" in the
+ * info panel. That list is built from the enrichment, not from the graph, so it has to follow the graph's own
+ * decision for the same target (otherwise it names what the graph redacts, and ignores a Reveal):
+ *  - when the target is in the graph, the node's and edge's hidden state decide, exactly as in "Connected in
+ *    Graph" (the edge whose label matches this relationship is preferred when the target has several);
+ *  - when it is not in the graph, an enrichment-only target has no spoiler review, so it is `unknown`, and the
+ *    policy decides.
+ * `hideTarget` covers the target's title and `hideRelation` its label and property id (the label describes
+ * both ends). Never hides outside a fictional context.
+ */
+export function resolveStructuredRelationshipRedaction(params: {
+  targetId: string;
+  relationLabel: string;
+  connected: ReadonlyArray<{
+    node: Pick<GraphConceptNode, 'id' | 'wikidataId'>;
+    relation: string;
+    edgeId: string;
+  }>;
+  hiddenNodeIds?: ReadonlySet<string>;
+  hiddenEdgeIds?: ReadonlySet<string>;
+  policy: SpoilerPolicy;
+  isMythological?: boolean;
+  isFictionalContext: boolean;
+}): { hideTarget: boolean; hideRelation: boolean } {
+  if (!params.isFictionalContext) return { hideTarget: false, hideRelation: false };
+
+  const inGraph = params.connected.filter(
+    (entry) =>
+      entry.node.id === params.targetId ||
+      entry.node.wikidataId === params.targetId
+  );
+  if (inGraph.length === 0) {
+    const hidden = shouldHideSpoiler({
+      spoilerStatus: 'unknown',
+      policy: params.policy,
+      isMythological: params.isMythological,
+      isFictionalContext: true,
+    });
+    return { hideTarget: hidden, hideRelation: hidden };
+  }
+
+  const hideTarget = inGraph.some((entry) =>
+    params.hiddenNodeIds?.has(entry.node.id)
+  );
+  const sameRelation = inGraph.filter(
+    (entry) => entry.relation === params.relationLabel
+  );
+  const edgeEntries = sameRelation.length > 0 ? sameRelation : inGraph;
+  const hideRelation =
+    hideTarget ||
+    edgeEntries.some((entry) => params.hiddenEdgeIds?.has(entry.edgeId));
+  return { hideTarget, hideRelation };
+}

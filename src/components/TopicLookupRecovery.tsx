@@ -21,7 +21,7 @@ const HEADINGS: Record<TopicLookupFailureKind, string> = {
   'no-match': 'No match found',
   suggestions: 'No exact match',
   disambiguation: 'Which did you mean?',
-  offline: 'You appear to be offline',
+  offline: 'Wikipedia can’t be reached',
   timeout: 'Wikipedia timed out',
   'rate-limited': 'Wikipedia is busy',
   'upstream-error': 'Wikipedia is unavailable',
@@ -123,6 +123,15 @@ export function TopicLookupRecovery({
       <p role="status" className="mt-2 text-sm text-[#9CA3AF]">
         {failure.message}
       </p>
+      {isTemporary && (
+        <p
+          data-recovery-note="saved-copy"
+          className="mt-1.5 text-xs leading-relaxed text-[#6B7280]"
+        >
+          No saved copy of this topic was available on this device. Topics
+          you’ve opened before may still open from a saved copy.
+        </p>
+      )}
 
       <form role="search" onSubmit={handleSubmit} className="mt-4">
         <label htmlFor="lookup-edit-search" className="sr-only">

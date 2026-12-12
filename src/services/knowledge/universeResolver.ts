@@ -8,6 +8,7 @@ import type {
   KnowledgeEntity,
   KnowledgeRelationship,
 } from '../../types/knowledge.ts';
+import type { FreshnessTrace } from './knowledgeFreshness.ts';
 import { wikidataProvider } from './wikidataProvider.ts';
 
 interface CuratedUniverseRecord {
@@ -156,11 +157,15 @@ export async function resolveFictionalUniverseAndMetadata(params: {
   classification: EntityClassification;
   relationships: KnowledgeRelationship[];
   signal?: AbortSignal;
+  /** Learns how fresh the universe label used was (see `FreshnessTrace`). */
+  trace?: FreshnessTrace;
 }): Promise<{
   fictionalMeta?: FictionalEntityMetadata;
   universe?: FictionalUniverse;
+  /** Present (true) only when the universe's name could not be loaded, so `universe` may be missing. */
+  incomplete?: boolean;
 }> {
-  const { entity, classification, relationships, signal } = params;
+  const { entity, classification, relationships, signal, trace } = params;
 
   const isFictionalOrRelated =
     classification === 'fictional-entity' ||
@@ -199,6 +204,7 @@ export async function resolveFictionalUniverseAndMetadata(params: {
   }
 
   let universe: FictionalUniverse | undefined;
+  let universeIncomplete = false;
 
   if (universeQid) {
     const curated = VERIFIED_UNIVERSES[universeQid];
@@ -210,8 +216,13 @@ export async function resolveFictionalUniverseAndMetadata(params: {
     } else {
       // Resolve dynamic universe label from Wikidata without merging unrelated universes by name
       try {
-        const labels = await wikidataProvider.getLabelsBatch([universeQid], signal);
-        const info = labels.get(universeQid);
+        const labelOutcome = await wikidataProvider.getLabelsBatchDetailed(
+          [universeQid],
+          signal,
+          trace
+        );
+        if (labelOutcome.unresolved.length > 0) universeIncomplete = true;
+        const info = labelOutcome.values.get(universeQid);
         if (info?.label) {
           universe = {
             id: universeQid,
@@ -234,7 +245,8 @@ export async function resolveFictionalUniverseAndMetadata(params: {
           };
         }
       } catch {
-        // Leave universe undefined if label lookup fails
+        // Leave universe undefined if label lookup fails — and say so, rather than implying there is none
+        universeIncomplete = true;
       }
     }
   }
@@ -252,7 +264,9 @@ export async function resolveFictionalUniverseAndMetadata(params: {
     spoilerStatus: 'unknown',
   };
 
-  return { fictionalMeta, universe };
+  return universeIncomplete
+    ? { fictionalMeta, universe, incomplete: true }
+    : { fictionalMeta, universe };
 }
 
 const REAL_WORLD_PROPS = new Set([

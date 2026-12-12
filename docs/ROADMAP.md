@@ -16,10 +16,17 @@ All six findings were corrected and covered by deterministic tests; see [PENDING
 
 ---
 
-## 2. Stage 3E — Persistent Knowledge Caching *(Pending)*
+## 2. Stage 3E — Persistent Knowledge Caching *(Complete — 3E.1 to 3E.7 done; uncommitted, awaiting owner review)*
+- ✅ **3E.1 — IndexedDB foundation** (uncommitted): standalone `knowledgeCache.ts` — typed records, init/read/write/delete/clear, graceful failure handling, in-memory fallback. **Not yet used by any provider.**
+- ✅ **3E.2 — Cache lifecycle** (uncommitted): fresh/stale/missing lookups (stale records preserved), incompatible schemas rejected, 50 MiB persistent / 10 MiB memory budgets with approximate sizes and LRU eviction (no full scans), oversized-record rejection, transaction timeouts, and delete/clear that cannot resurrect older records. **Still not used by any provider.**
+- ✅ **3E.3–3E.4 — Persistent provider integration** (uncommitted): Wikipedia search results (24 h) and topic summaries (7 d), and Wikidata entities, raw entity batches and labels (7 d) now go memory → persistent cache → live API, with stale fallback on transient failures, partial batch hits, preserved batching/concurrency limits, de-duplication and cancellation, and no persistence of failed or derived data.
+- ✅ **3E.5–3E.6 — Offline recovery and cache management** (uncommitted): knowledge is tagged live / saved / expired-saved, with quiet dated notes for older saved copies, explicit notes for expired ones and for partial Wikidata results; saved topics and relationships stay explorable when a source cannot be reached; uncached topics get a retryable recovery screen that keeps the query; `navigator.onLine` is no longer consulted. Profile → **Knowledge Storage** shows real size / limit / item count / storage mode and clears everything (provider memory, derived caches, persistent store, in-flight writes) with a confirmation, reporting `hidden` or `failed` rather than claiming success when the store cannot be cleared.
+- ✅ **3E.7 — Caching milestone QA** (uncommitted): enrichment memo bounded by the freshness of what it was built from; expired saved suggestions announced; stale labels / type data reflected in enrichment delivery; cancelled Wikidata callers start nothing; Wikipedia search requests shared with independent cancellation. Verified in a real browser against actual IndexedDB (failures simulated, **not** a genuine offline session); full suite 274/274 (including the F1 spoiler-panel follow-up), `tsc -b`, lint and build clean.
+- ⏳ **Not part of 3E (future, only on an explicit new stage)**: background refresh of expiring records; a service worker / fully offline application launch; cross-tab coordination; asking the browser for persistent storage; reconnect detection without a user action. See the caching limitations in [PENDING_TASKS.md](PENDING_TASKS.md).
+- Delivered scope of 3E:
 - IndexedDB-based knowledge caching for Wikipedia summaries, Wikidata entities/enrichments, and resolved bundles.
 - Cache expiration (TTL) and schema versioning.
-- Offline access to previously retrieved knowledge.
+- Access to previously retrieved knowledge when a source cannot be reached (saved topics only; the app itself still needs to be loaded).
 - Storage limits and bounded LRU/size eviction.
 - Graceful network failure handling and cache management controls (clear/inspect cache).
 

@@ -5,6 +5,7 @@ import type {
   KnowledgeRelationship,
   KnowledgeStatement,
 } from '../../types/knowledge';
+import type { FreshnessTrace } from './knowledgeFreshness.ts';
 import { wikidataProvider } from './wikidataProvider.ts';
 
 const BASE_PROPERTY_PRIORITIES: Record<string, number> = {
@@ -187,8 +188,37 @@ export async function extractRelationships(
   signal?: AbortSignal,
   options?: { limit?: number; softPerPropertyLimit?: number }
 ): Promise<KnowledgeRelationship[]> {
+  return (
+    await extractRelationshipsDetailed(entity, classification, signal, options)
+  ).relationships;
+}
+
+export interface RelationshipExtractionResult {
+  relationships: KnowledgeRelationship[];
+  /**
+   * True when labels needed to read some candidate relationships could not be loaded (Wikidata was unreachable
+   * and no saved copy existed). The relationships returned are real, but the list may be missing others.
+   */
+  incomplete: boolean;
+}
+
+/**
+ * Like `extractRelationships`, but a transient label-lookup failure no longer discards everything: the
+ * relationships whose labels are available are returned, and `incomplete` says the list is not the whole list.
+ */
+export async function extractRelationshipsDetailed(
+  entity: KnowledgeEntity,
+  classification: EntityClassification,
+  signal?: AbortSignal,
+  options?: {
+    limit?: number;
+    softPerPropertyLimit?: number;
+    /** Learns how fresh the labels used were (see `FreshnessTrace`). */
+    trace?: FreshnessTrace;
+  }
+): Promise<RelationshipExtractionResult> {
   if (classification === 'disambiguation') {
-    return [];
+    return { relationships: [], incomplete: false };
   }
 
   const limit = options?.limit ?? DEFAULT_MAX_RELATIONSHIPS;
@@ -260,7 +290,7 @@ export async function extractRelationships(
   }
 
   const candidates = Array.from(seenPairs.values());
-  if (candidates.length === 0) return [];
+  if (candidates.length === 0) return { relationships: [], incomplete: false };
 
   // Sort deterministically by relevance score descending, then statementId
   candidates.sort((a, b) => {
@@ -283,10 +313,13 @@ export async function extractRelationships(
     }
   }
 
-  const labelsMap = await wikidataProvider.getLabelsBatch(
+  const labelOutcome = await wikidataProvider.getLabelsBatchDetailed(
     Array.from(idsToResolve),
-    signal
+    signal,
+    options?.trace
   );
+  const labelsMap = labelOutcome.values;
+  const incomplete = labelOutcome.unresolved.length > 0;
 
   const resolved: KnowledgeRelationship[] = [];
 
@@ -337,5 +370,12 @@ export async function extractRelationships(
     });
   }
 
-  return selectDiverseRelationships(resolved, limit, softPerPropertyLimit);
+  return {
+    relationships: selectDiverseRelationships(
+      resolved,
+      limit,
+      softPerPropertyLimit
+    ),
+    incomplete,
+  };
 }
