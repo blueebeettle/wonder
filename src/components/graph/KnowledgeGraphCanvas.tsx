@@ -15,11 +15,15 @@ import {
 import '@xyflow/react/dist/style.css';
 import {
   Crosshair,
+  Expand,
+  Focus,
+  Home,
   Maximize2,
   Minus,
   Network,
   Plus,
   RotateCcw,
+  Shrink,
 } from 'lucide-react';
 import type {
   GraphConceptNode,
@@ -82,10 +86,27 @@ interface KnowledgeGraphCanvasProps {
   allowDynamicExpansion?: boolean;
   /** Show reviewed-spoiler-safe markers (fictional/mythological context only). */
   showSpoilerStatus?: boolean;
+  /** True while Journey View is active and this canvas is parked off-screen. */
+  isParked?: boolean;
+  /** True when the tablet/mobile overlay drawer is open over the right edge (768-1023px). */
+  reserveRightDrawer?: boolean;
+  focusMode?: boolean;
+  /** Spoiler-safe label for the focused topic shown in the Focus Mode indicator. */
+  focusTargetLabel?: string;
+  isFullscreen?: boolean;
   onSelectNode: (nodeId: string) => void;
   onSelectEdge?: (edgeId: string | null) => void;
   onExpandNode: (nodeId: string) => void;
   onResetGraph: () => void;
+  onReturnToRoot?: () => void;
+  onToggleFocusMode?: () => void;
+  onToggleFullscreen?: () => void;
+  initialNodePositions?: Map<string, { x: number; y: number }>;
+  initialViewport?: { x: number; y: number; zoom: number } | null;
+  onPersistGraphState?: (state: {
+    positions: Map<string, { x: number; y: number }>;
+    viewport: { x: number; y: number; zoom: number } | null;
+  }) => void;
 }
 
 function toFlowNodes(
@@ -205,6 +226,8 @@ function toFlowEdges(
       source: edge.source,
       target: edge.target,
       type: 'relationshipEdge',
+      focusable: false,
+      interactionWidth: 28,
       hidden: visibleEdgeIds ? !visibleEdgeIds.has(edge.id) : false,
       ariaLabel: accessible.description,
       data: {
@@ -240,12 +263,23 @@ function KnowledgeGraphCanvasInner({
   hiddenSpoilerEdgeIds,
   allowDynamicExpansion = false,
   showSpoilerStatus = false,
+  isParked = false,
+  reserveRightDrawer = false,
+  focusMode = false,
+  focusTargetLabel,
+  isFullscreen = false,
   onSelectNode,
   onSelectEdge,
   onExpandNode,
   onResetGraph,
+  onReturnToRoot,
+  onToggleFocusMode,
+  onToggleFullscreen,
+  initialNodePositions,
+  initialViewport = null,
+  onPersistGraphState,
 }: KnowledgeGraphCanvasProps) {
-  const { fitView, zoomIn, zoomOut, getViewport } = useReactFlow();
+  const { fitView, setViewport, zoomIn, zoomOut, getViewport } = useReactFlow();
   const nodesInitialized = useNodesInitialized();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<TopicNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<
@@ -266,7 +300,31 @@ function KnowledgeGraphCanvasInner({
   const nodesRef = useRef<Node<TopicNodeData>[]>([]);
   const layoutVersionRef = useRef<string>('');
   const pendingFitKeyRef = useRef<string>('');
+  const pendingRestoreViewportRef = useRef<{
+    x: number;
+    y: number;
+    zoom: number;
+  } | null>(initialViewport);
+  const restoredPositionsUsedRef = useRef(false);
   const newlyAddedIdsRef = useRef<Set<string>>(new Set());
+  const isDraggingOrPanningRef = useRef(false);
+  const lastInteractionEndRef = useRef(0);
+
+  const persistCurrentGraphState = useCallback(
+    (overrideNodes?: Node<TopicNodeData>[]) => {
+      if (!onPersistGraphState) return;
+      const sourceNodes = overrideNodes ?? nodesRef.current;
+      const positions = new Map<string, { x: number; y: number }>();
+      for (const n of sourceNodes) {
+        positions.set(n.id, n.position);
+      }
+      onPersistGraphState({
+        positions,
+        viewport: getViewport(),
+      });
+    },
+    [onPersistGraphState, getViewport]
+  );
 
   useEffect(() => {
     nodesRef.current = nodes;
@@ -317,6 +375,12 @@ function KnowledgeGraphCanvasInner({
       newlyAddedIdsRef.current = new Set();
       setOffscreenBranchNodeIds([]);
 
+      const canRestoreSavedPositions =
+        !restoredPositionsUsedRef.current &&
+        Boolean(initialNodePositions) &&
+        initialNodePositions!.size > 0 &&
+        conceptNodes.every((c) => initialNodePositions!.has(c.id));
+
       const initialFlowNodes = toFlowNodes(
         conceptNodes,
         dataset,
@@ -329,7 +393,8 @@ function KnowledgeGraphCanvasInner({
         visibleNodeIds,
         hiddenSpoilerNodeIds,
         showSpoilerStatus,
-        onExpandNode
+        onExpandNode,
+        canRestoreSavedPositions ? initialNodePositions : undefined
       );
       const initialFlowEdges = toFlowEdges(
         relationshipEdges,
@@ -342,6 +407,15 @@ function KnowledgeGraphCanvasInner({
         onSelectEdge
       );
 
+      if (canRestoreSavedPositions) {
+        restoredPositionsUsedRef.current = true;
+        layoutVersionRef.current = structuralKey;
+        pendingFitKeyRef.current = '';
+        setNodes(initialFlowNodes);
+        setEdges(initialFlowEdges);
+        return;
+      }
+
       layoutGraphWithElk(
         initialFlowNodes,
         initialFlowEdges,
@@ -352,6 +426,7 @@ function KnowledgeGraphCanvasInner({
         pendingFitKeyRef.current = structuralKey;
         setNodes(layoutedNodes);
         setEdges(initialFlowEdges);
+        persistCurrentGraphState(layoutedNodes);
       });
 
       return () => {
@@ -424,6 +499,7 @@ function KnowledgeGraphCanvasInner({
     layoutVersionRef.current = structuralKey;
     setNodes(updatedNodes);
     setEdges(updatedEdges);
+    persistCurrentGraphState(updatedNodes);
 
     // Check if any newly placed nodes are outside the current viewport
     if (newConceptIds.length > 0 && containerRef.current) {
@@ -469,22 +545,33 @@ function KnowledgeGraphCanvasInner({
     setNodes,
     setEdges,
     getViewport,
+    initialNodePositions,
+    persistCurrentGraphState,
   ]);
 
-  // Fit graph into safe area once React Flow has measured initial/reset/reorganized nodes
+  // Fit graph into safe area (or restore saved camera) once React Flow has measured nodes and is visible
   useEffect(() => {
-    if (
-      nodesInitialized &&
-      pendingFitKeyRef.current === structuralKey &&
-      nodes.length > 0
-    ) {
+    if (isParked || !nodesInitialized || nodes.length === 0) return;
+    if (pendingRestoreViewportRef.current) {
+      const saved = pendingRestoreViewportRef.current;
+      pendingRestoreViewportRef.current = null;
+      pendingFitKeyRef.current = '';
+      setViewport(saved, { duration: 0 });
+      const band = initialZoomBand(saved.zoom);
+      zoomBandRef.current = band;
+      setZoomBand(band);
+      setZoomPercent(Math.round(saved.zoom * 100));
+      return;
+    }
+    if (pendingFitKeyRef.current === structuralKey) {
       pendingFitKeyRef.current = '';
       fitView(SAFE_AREA_FIT_OPTIONS);
     }
-  }, [nodesInitialized, structuralKey, nodes.length, fitView]);
+  }, [isParked, nodesInitialized, structuralKey, nodes.length, fitView, setViewport]);
 
-  // Update selection/highlight/status styling in-place without moving nodes
+  // Update selection/highlight/status styling in-place without moving nodes (skipped while parked in Journey)
   useEffect(() => {
+    if (isParked) return;
     const effectiveSelectedNode = selectedEdgeId ? '' : selectedNodeId;
     setNodes((prev) => {
       if (prev.length === 0) return prev;
@@ -529,6 +616,7 @@ function KnowledgeGraphCanvasInner({
     hiddenSpoilerEdgeIds,
     showSpoilerStatus,
     allowDynamicExpansion,
+    isParked,
     conceptNodes,
     relationshipEdges,
     dataset,
@@ -538,13 +626,17 @@ function KnowledgeGraphCanvasInner({
     setEdges,
   ]);
 
-  const updateZoomBand = useCallback((zoom: number) => {
-    const next = nextZoomBand(zoomBandRef.current, zoom);
-    if (next !== zoomBandRef.current) {
-      zoomBandRef.current = next;
-      setZoomBand(next);
-    }
-  }, []);
+  const updateZoomBand = useCallback(
+    (zoom: number) => {
+      if (isParked) return;
+      const next = nextZoomBand(zoomBandRef.current, zoom);
+      if (next !== zoomBandRef.current) {
+        zoomBandRef.current = next;
+        setZoomBand(next);
+      }
+    },
+    [isParked]
+  );
 
   const handleInit = useCallback(() => {
     const initial = initialZoomBand(getViewport().zoom);
@@ -557,8 +649,13 @@ function KnowledgeGraphCanvasInner({
     [zoomBand, hoveredEdgeId]
   );
 
+  const wasRecentDragOrPan = () =>
+    isDraggingOrPanningRef.current ||
+    Date.now() - lastInteractionEndRef.current < 140;
+
   const handleNodeClick = useCallback(
     (_event: React.MouseEvent, node: Node<TopicNodeData>) => {
+      if (wasRecentDragOrPan()) return;
       onSelectEdge?.(null);
       onSelectNode(node.id);
     },
@@ -567,6 +664,7 @@ function KnowledgeGraphCanvasInner({
 
   const handleNodeDoubleClick = useCallback(
     (_event: React.MouseEvent, node: Node<TopicNodeData>) => {
+      if (wasRecentDragOrPan()) return;
       onSelectEdge?.(null);
       onSelectNode(node.id);
       if (
@@ -582,12 +680,14 @@ function KnowledgeGraphCanvasInner({
 
   const handleEdgeClick = useCallback(
     (_event: React.MouseEvent, edge: Edge<RelationshipEdgeData>) => {
+      if (wasRecentDragOrPan()) return;
       onSelectEdge?.(edge.id);
     },
     [onSelectEdge]
   );
 
   const handlePaneClick = useCallback(() => {
+    if (wasRecentDragOrPan()) return;
     onSelectEdge?.(null);
     onSelectNode('');
   }, [onSelectEdge, onSelectNode]);
@@ -596,6 +696,59 @@ function KnowledgeGraphCanvasInner({
     setOffscreenBranchNodeIds([]);
     fitView(SAFE_AREA_FIT_OPTIONS);
   }, [fitView]);
+
+  const handleCenterOnSelected = useCallback(() => {
+    setOffscreenBranchNodeIds([]);
+    const activeEdge = selectedEdgeId
+      ? relationshipEdges.find((e) => e.id === selectedEdgeId)
+      : null;
+    const targetIds = activeEdge
+      ? new Set([activeEdge.source, activeEdge.target])
+      : selectedNodeId
+        ? new Set([selectedNodeId])
+        : new Set<string>();
+    const targets = nodesRef.current.filter(
+      (n) => targetIds.has(n.id) && !n.hidden
+    );
+    if (targets.length > 0) {
+      fitView({
+        ...SAFE_AREA_FIT_OPTIONS,
+        nodes: targets,
+        maxZoom: 1.15,
+        duration: 240,
+      });
+    }
+  }, [selectedEdgeId, selectedNodeId, relationshipEdges, fitView]);
+
+  const handleReturnToRoot = useCallback(() => {
+    setOffscreenBranchNodeIds([]);
+    if (onReturnToRoot) {
+      onReturnToRoot();
+    } else {
+      onSelectEdge?.(null);
+      onSelectNode(dataset.rootTopicId);
+    }
+    const rootNode = nodesRef.current.find((n) => n.id === dataset.rootTopicId);
+    if (rootNode) {
+      fitView({
+        ...SAFE_AREA_FIT_OPTIONS,
+        nodes: [rootNode],
+        maxZoom: 1.05,
+        duration: 240,
+      });
+    }
+  }, [onReturnToRoot, onSelectEdge, onSelectNode, dataset.rootTopicId, fitView]);
+
+  useEffect(() => {
+    if (!isFullscreen || !onToggleFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onToggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullscreen, onToggleFullscreen]);
 
   const handleFocusNewBranch = useCallback(() => {
     if (offscreenBranchNodeIds.length === 0) return;
@@ -642,9 +795,12 @@ function KnowledgeGraphCanvasInner({
     setOffscreenBranchNodeIds([]);
     layoutVersionRef.current = '';
     pendingFitKeyRef.current = '';
+    pendingRestoreViewportRef.current = null;
+    restoredPositionsUsedRef.current = true;
+    onPersistGraphState?.({ positions: new Map(), viewport: null });
     onSelectEdge?.(null);
     onResetGraph();
-  }, [onResetGraph, onSelectEdge]);
+  }, [onResetGraph, onSelectEdge, onPersistGraphState]);
 
   const handleResetClick = useCallback(() => {
     if (expandedNodeIds.length > 0) {
@@ -669,13 +825,33 @@ function KnowledgeGraphCanvasInner({
         onEdgeClick={handleEdgeClick}
         onPaneClick={handlePaneClick}
         onInit={handleInit}
+        onNodeDragStart={() => {
+          isDraggingOrPanningRef.current = true;
+        }}
+        onNodeDragStop={() => {
+          isDraggingOrPanningRef.current = false;
+          lastInteractionEndRef.current = Date.now();
+          persistCurrentGraphState();
+        }}
+        onMoveStart={() => {
+          isDraggingOrPanningRef.current = true;
+        }}
         onMove={(_evt, viewport) => updateZoomBand(viewport.zoom)}
         onMoveEnd={(_evt, viewport) => {
+          isDraggingOrPanningRef.current = false;
+          lastInteractionEndRef.current = Date.now();
+          if (isParked) return;
           updateZoomBand(viewport.zoom);
           setZoomPercent(Math.round(viewport.zoom * 100));
+          persistCurrentGraphState();
         }}
-        onEdgeMouseEnter={(_evt, edge) => setHoveredEdgeId(edge.id)}
-        onEdgeMouseLeave={() => setHoveredEdgeId(null)}
+        onEdgeMouseEnter={(_evt, edge) => {
+          if (!isParked) setHoveredEdgeId(edge.id);
+        }}
+        onEdgeMouseLeave={() => {
+          if (!isParked) setHoveredEdgeId(null);
+        }}
+        edgesFocusable={false}
         minZoom={0.35}
         maxZoom={1.75}
         proOptions={{ hideAttribution: true }}
@@ -691,30 +867,79 @@ function KnowledgeGraphCanvasInner({
       </ReactFlow>
       </GraphViewContext.Provider>
 
+      {/* Focus Mode active indicator */}
+      {focusMode && (
+        <div
+          role="status"
+          className="absolute top-3 left-3 z-10 flex max-w-[calc(100%-9rem)] items-center gap-2 rounded-full border border-[#8B7CF6]/45 bg-[#15181E]/95 pl-3 pr-1.5 py-1 text-xs text-[#F2EFE9] shadow-lg"
+        >
+          <Focus className="h-3.5 w-3.5 shrink-0 text-[#A78BFA]" />
+          <span className="truncate">
+            Focus{focusTargetLabel ? `: ${focusTargetLabel}` : ''}
+          </span>
+          {onToggleFocusMode && (
+            <button
+              type="button"
+              onClick={onToggleFocusMode}
+              className="inline-flex min-h-9 shrink-0 items-center rounded-full bg-[#222736] px-2.5 text-[11px] font-medium text-[#E0E7FF] hover:bg-[#2B3144] lg:min-h-6"
+            >
+              Exit Focus
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Obvious Exit Full-Screen control */}
+      {isFullscreen && onToggleFullscreen && (
+        <button
+          type="button"
+          onClick={onToggleFullscreen}
+          aria-label="Exit full-screen graph"
+          className="absolute top-3 right-3 z-20 inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#15181E]/95 px-3.5 text-xs font-medium text-[#F2EFE9] shadow-lg hover:bg-[#1E232D]"
+        >
+          <Shrink className="h-4 w-4 text-[#A78BFA]" />
+          <span>Exit Full Screen</span>
+        </button>
+      )}
+
       {/* Off-screen branch notice */}
       {offscreenBranchNodeIds.length > 0 && (
         <button
           type="button"
           onClick={handleFocusNewBranch}
-          className="absolute bottom-20 left-5 z-10 inline-flex items-center gap-1.5 rounded-full border border-[#38BDF8]/40 bg-[#15181E]/95 px-3 py-1.5 text-xs font-medium text-[#E0F2FE] shadow-lg transition-colors hover:bg-[#1E2430]"
+          className={`absolute left-3 z-10 inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[#38BDF8]/40 bg-[#15181E]/95 px-3.5 py-1.5 text-xs font-medium text-[#E0F2FE] shadow-lg transition-colors hover:bg-[#1E2430] sm:left-5 lg:min-h-0 ${
+            focusMode ? 'top-14' : 'top-3'
+          } ${
+            reserveRightDrawer
+              ? 'max-w-[calc(100%-1.5rem)] md:max-w-[calc(100%-21.25rem)] lg:max-w-[calc(100%-2.5rem)]'
+              : 'max-w-[calc(100%-1.5rem)]'
+          }`}
         >
-          <Crosshair className="h-3.5 w-3.5 text-[#38BDF8]" />
-          New branch added outside view — Focus
+          <Crosshair className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
+          <span className="truncate">New branch added outside view — Focus</span>
         </button>
       )}
 
-      {/* Floating Zoom, Fit, Reorganize & Reset Controls */}
-      <div className="absolute bottom-5 left-5 z-10 flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.08] bg-[#15181E]/95 p-1 shadow-lg">
+      {/* Floating Zoom, Camera, Focus, Reorganize, Reset & Fullscreen Controls */}
+      <div
+        role="toolbar"
+        aria-label="Graph controls"
+        className={`absolute bottom-3 left-3 z-10 flex flex-wrap items-center gap-0.5 rounded-xl border border-white/[0.08] bg-[#15181E]/95 p-1 shadow-lg sm:bottom-5 sm:left-5 lg:gap-1 ${
+          reserveRightDrawer
+            ? 'max-w-[calc(100%-1.5rem)] md:max-w-[calc(100%-21.25rem)] lg:max-w-[calc(100%-2.5rem)]'
+            : 'max-w-[calc(100%-1.5rem)] sm:max-w-[calc(100%-2.5rem)]'
+        }`}
+      >
         <button
           type="button"
           onClick={handleZoomOut}
           aria-label="Zoom out"
           title="Zoom out"
-          className="rounded-lg p-2 text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9]"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] lg:h-8 lg:w-8"
         >
           <Minus className="h-4 w-4" />
         </button>
-        <span className="min-w-[46px] text-center text-xs font-medium tabular-nums text-[#9CA3AF]">
+        <span className="min-w-[40px] text-center text-xs font-medium tabular-nums text-[#9CA3AF]">
           {zoomPercent}%
         </span>
         <button
@@ -722,28 +947,63 @@ function KnowledgeGraphCanvasInner({
           onClick={handleZoomIn}
           aria-label="Zoom in"
           title="Zoom in"
-          className="rounded-lg p-2 text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9]"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] lg:h-8 lg:w-8"
         >
           <Plus className="h-4 w-4" />
         </button>
-        <div className="mx-1 h-4 w-px bg-white/[0.08]" />
+        <div className="mx-0.5 h-5 w-px bg-white/[0.08] lg:mx-1 lg:h-4" />
         <button
           type="button"
           onClick={handleFitView}
           aria-label="Fit to view"
-          title="Fit to view"
-          className="rounded-lg p-2 text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9]"
+          title="Fit graph to view"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] lg:h-8 lg:w-8"
         >
-          <Maximize2 className="h-3.5 w-3.5" />
+          <Maximize2 className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
         </button>
+        <button
+          type="button"
+          onClick={handleCenterOnSelected}
+          disabled={!selectedNodeId && !selectedEdgeId}
+          aria-label="Center on selected topic"
+          title="Center on selected topic"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] disabled:cursor-not-allowed disabled:opacity-40 lg:h-8 lg:w-8"
+        >
+          <Crosshair className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={handleReturnToRoot}
+          aria-label="Return to root topic"
+          title="Return to root topic"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] lg:h-8 lg:w-8"
+        >
+          <Home className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
+        </button>
+        {onToggleFocusMode && (
+          <button
+            type="button"
+            onClick={onToggleFocusMode}
+            aria-pressed={focusMode}
+            aria-label={focusMode ? 'Exit focus mode' : 'Focus on selected topic'}
+            title={focusMode ? 'Exit focus mode' : 'Focus on selected topic'}
+            className={`inline-flex h-11 w-11 items-center justify-center rounded-lg transition-colors lg:h-8 lg:w-8 ${
+              focusMode
+                ? 'bg-[#8B7CF6]/20 text-[#C4B5FD] ring-1 ring-[#8B7CF6]/45'
+                : 'text-[#9CA3AF] hover:bg-[#1F242E] hover:text-[#F2EFE9]'
+            }`}
+          >
+            <Focus className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
+          </button>
+        )}
         <button
           type="button"
           onClick={handleReorganizeGraph}
           aria-label="Reorganize graph"
           title="Reorganize graph layout"
-          className="rounded-lg p-2 text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9]"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] lg:h-8 lg:w-8"
         >
-          <Network className="h-3.5 w-3.5" />
+          <Network className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
         </button>
 
         {confirmResetOpen ? (
@@ -752,14 +1012,14 @@ function KnowledgeGraphCanvasInner({
             <button
               type="button"
               onClick={executeReset}
-              className="rounded bg-amber-400/20 px-1.5 py-0.5 font-medium text-amber-200 hover:bg-amber-400/30"
+              className="min-h-9 rounded bg-amber-400/20 px-2.5 py-1 font-medium text-amber-200 hover:bg-amber-400/30 lg:min-h-0 lg:px-1.5 lg:py-0.5"
             >
               Yes
             </button>
             <button
               type="button"
               onClick={() => setConfirmResetOpen(false)}
-              className="rounded px-1.5 py-0.5 text-[#9CA3AF] hover:text-[#F2EFE9]"
+              className="min-h-9 rounded px-2.5 py-1 text-[#9CA3AF] hover:text-[#F2EFE9] lg:min-h-0 lg:px-1.5 lg:py-0.5"
             >
               No
             </button>
@@ -770,9 +1030,30 @@ function KnowledgeGraphCanvasInner({
             onClick={handleResetClick}
             aria-label="Reset exploration"
             title="Reset exploration"
-            className="rounded-lg p-2 text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9]"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] lg:h-8 lg:w-8"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
+          </button>
+        )}
+
+        {onToggleFullscreen && (
+          <button
+            type="button"
+            onClick={onToggleFullscreen}
+            aria-pressed={isFullscreen}
+            aria-label={isFullscreen ? 'Exit full-screen graph' : 'Enter full-screen graph'}
+            title={isFullscreen ? 'Exit full-screen graph' : 'Full-screen graph'}
+            className={`inline-flex h-11 w-11 items-center justify-center rounded-lg transition-colors lg:h-8 lg:w-8 ${
+              isFullscreen
+                ? 'bg-[#8B7CF6]/20 text-[#C4B5FD]'
+                : 'text-[#9CA3AF] hover:bg-[#1F242E] hover:text-[#F2EFE9]'
+            }`}
+          >
+            {isFullscreen ? (
+              <Shrink className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
+            ) : (
+              <Expand className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
+            )}
           </button>
         )}
       </div>

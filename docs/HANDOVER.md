@@ -2,13 +2,13 @@
 
 ## 1. Repository & Git Status
 - **Branch**: `main`
-- **Latest commit**: `d218b8a` (`feat: persistent IndexedDB knowledge cache (Stage 3E) and spoiler-safe Structured Knowledge`). `HEAD` and `origin/main` were both `d218b8a` when this was written (checked with `git rev-parse`). Earlier commits: `10bde87` (Audit Batch 2 + Browser QA corrections), `57d8d88`, `b42a6c3`, `7269489`.
-- **Working tree status**: **Uncommitted changes present** — Stage 3F.1 + 3F.2 (mobile navigation and Journey view) is implemented and verified, but **nothing from it has been committed or pushed**. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
-- **Stage 3F — new files**: `src/components/MobileBottomNav.tsx`, `navItems.ts`, `ExplorationViewSwitch.tsx`, `journey/JourneyView.tsx`, `graph/SourceAttribution.tsx`, `graph/TopicDetailParts.tsx`, `graph/modeBadge.ts`; `src/hooks/useExplorationView.ts`; `src/utils/explorationView.ts`, `journeyTrail.ts`; `src/services/knowledge/journeyModel.ts`, `topicPresentation.ts`; `src/types/explore.ts`; `tests/explorationViewState.test.ts`, `tests/journeyView.test.ts`.
-- **Stage 3F — modified files**: `index.html` (`viewport-fit=cover`), `src/layouts/AppLayout.tsx`, `src/components/Sidebar.tsx`, `src/components/graph/TopicInfoPanel.tsx` (behaviour-preserving extraction), `src/pages/ExplorePage.tsx`, `CLAUDE.md` and these docs.
+- **Latest commit**: `3cf52c1` (`feat: mobile navigation and Journey view (Stage 3F.1-3F.2)`). `HEAD` equals `origin/main`. Earlier commits: `d218b8a` (Stage 3E + spoiler-safe Structured Knowledge), `10bde87` (Audit Batch 2 + Browser QA corrections), `57d8d88`, `b42a6c3`, `7269489`.
+- **Working tree status**: **Uncommitted changes present** — Stage 3F.3–3F.4 and Stage 3G.1–3G.2 (touch-friendly graph, mobile stabilization, exploration continuity, and performance recovery) are implemented and verified, but **nothing from them has been committed or pushed**. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
+- **Stage 3F.3–3G.2 — new files**: `src/utils/graphFocus.ts`, `src/components/graph/RelationshipEvidence.tsx`, `src/contexts/ExplorationSessionContext.tsx`, `src/hooks/useExplorationSession.ts`, `tests/touchGraphAndFocus.test.ts`, `tests/explorationContinuity.test.ts`.
+- **Stage 3F.3–3G.2 — modified files**: `src/App.tsx`, `src/components/graph/KnowledgeGraphCanvas.tsx`, `src/components/graph/TopicGraphNode.tsx`, `src/components/graph/TopicGraphEdge.tsx`, `src/components/graph/TopicInfoPanel.tsx`, `src/components/ExplorationViewSwitch.tsx`, `src/components/journey/JourneyView.tsx`, `src/services/knowledge/journeyModel.ts`, `src/pages/ExplorePage.tsx`, `CLAUDE.md`, and `docs/*.md`.
 - **Untracked tooling directory**: `.claude/` (dev-server entry `launch.json` used only to run the browser verification pane). **Never commit it**; it is not part of the product.
-- **Latest completed stage**: **Stage 3F.2 — Journey View** (3F.1 + 3F.2 implemented, uncommitted, awaiting owner review). Stage 3E.7 is committed as `d218b8a`.
-- **Immediate next task**: owner review → commit decision (see [PENDING_TASKS.md](PENDING_TASKS.md) for the 3F limitations), then **Stage 3F.3** per [ROADMAP.md](ROADMAP.md). Do not start a new stage unprompted.
+- **Latest completed stage**: **Stage 3G.1 & 3G.2 — Exploration Continuity and Performance Recovery** (implemented, uncommitted, awaiting owner review & physical-device re-test). Stage 3F.1–3F.2 is committed as `3cf52c1`.
+- **Immediate next task**: owner review → physical-device re-test → commit decision (see [PENDING_TASKS.md](PENDING_TASKS.md)). Do not start a new stage unprompted.
 
 ---
 
@@ -29,7 +29,7 @@
 - **Dev server**: `npm run dev` (default `http://localhost:5173`)
 - **Build**: `npm run build` (`tsc -b && vite build`)
 - **Lint**: `npm run lint` (`oxlint`)
-- **All unit/component regression tests** (17 files, 333 tests):
+- **All unit/component regression tests** (19 files, 343 tests):
   ```powershell
   node --test tests/*.test.ts
   ```
@@ -38,7 +38,46 @@
 ---
 
 ## 4. Latest Recorded Verification Results
-### Stage 3F.1 + 3F.2 — Mobile navigation and Journey View
+### Stage 3G.1 & 3G.2 — Exploration Continuity & Performance Recovery
+**Automated** (run after the final code edit): `node --test tests/*.test.ts` — **343 tests, 343 pass, 0 fail** (341 baseline + 2 in `tests/explorationContinuity.test.ts`). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
+
+**Real browser** (`http://localhost:4173` production preview vs `http://localhost:5173` dev, `375×812` emulated viewport — **not** a physical Android device):
+- **Dev (`:5173`) vs Production (`:4173`) cold load**: Dev loaded `50+` unbundled ES modules (`domcontentloaded` `864 ms`, Journey interactive `1175 ms`, Journey→Graph `1391 ms`); Production loaded `5` requests (`domcontentloaded` `316 ms`, Journey interactive `422 ms`, Journey→Graph `884 ms` cold / `301 ms` warm). External Wikipedia (`3506 ms`) + Wikidata (`+1912 ms`) network requests accounted for the remaining load wait.
+- **Route continuity (`One Piece`, `375×812`, `:4173`)**: `Explore → Home → Explore`, `Explore → Profile → Explore`, and `Explore → Saved → Explore` all unmounted `.react-flow` (`0` on other routes) and resumed `?topic=one-piece` with `In-Universe` + `Cautious` + `Haki` revealed, Focus Mode active, zoom `42%`, dragged `One Piece` position `(184.30, 506.49)`, and Journey trail `One Piece > Grand Line` (`19 topics discovered`). `Home → Black Holes` curated card started a fresh `Black Holes` session.
+- **Interaction timings (`Black Holes`, `375×812`, `:4173`)**: Node drag `827 ms` → `503 ms`; Canvas pan `628 ms` → `523 ms`; Bottom-sheet expand `1145 ms` → `974 ms`; Graph→Journey `879 ms` → `686 ms`; `0` console errors.
+
+### Stage 3F.4 — Final Mobile Stabilization (builds on Stage 3F.3)
+**Automated** (run after the final code edit): `node --test tests/*.test.ts` — **341 tests, 341 pass, 0 fail** (333 baseline + 8 in `tests/touchGraphAndFocus.test.ts`). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed (existing Vite chunk-size and `react-compiler-runtime` warnings only).
+
+**Real browser** (built-in browser pane against `http://localhost:5173`, emulated viewports — **not** a physical touch device):
+| Check | Result |
+|---|---|
+| 768×1024, Black Holes: all 4 sidebar × drawer states | `toolbar.right = 448 <= drawer.left = 448` in both expanded (`256 px` sidebar) and collapsed (`72 px` sidebar) states; 9/9 toolbar buttons visible and clickable; `Home` link `44 px` tall; 0 horizontal overflow |
+| 1366×900, Black Holes: desktop preservation | `lg:static` docked panel (`384 px`), compact controls (`Zoom in` `32×32`, `Home` `29.33 px` tall), 0 horizontal overflow |
+| 320×640, One Piece: expanded bottom sheet & off-screen indicator | With spoiler notice visible, expanded bottom sheet `Collapse`/`Close` buttons measured `44×44` at `y=358.67` (unclipped, clickable); `"New branch added outside view — Focus"` appeared at `top-3` (`98 px` above toolbar, 0 overlap) |
+| 375×812, Black Holes: zoom-independent expansion | Node `+` scales with zoom (`24.38×24.38` at 55%, `35.10×35.10` at 80%, `42.12×42.12` at 96%); screen-space `Expand Connections` in bottom sheet stays `173.95×44 px` at every zoom level |
+| 375×812, Black Holes: mobile interactions | Single-tap opens collapsed sheet; canvas pan & node drag cause 0 accidental selections/expansions; wheel scroll inside expanded sheet moves graph `(0, 0) px`; Full-Screen, Focus Mode, and Graph↔Journey state (`19` nodes, `55%` zoom) preserved |
+| Console | `0` console errors across all steps |
+
+**Not verified / not emulable**: multi-touch pinch-zoom (`webview_browser` exposes single-pointer `page.mouse` only), physical touch device, Safari/iOS, Android Chrome, and real notch/home-indicator (`env(safe-area-inset-*)` is 0 in emulation).
+
+### Stage 3F.3 — Touch-Friendly Graph and Mobile Experience QA
+**Automated** (run after the final code edit): `node --test tests/*.test.ts` — **341 tests, 341 pass, 0 fail** (333 baseline + 8 in `tests/touchGraphAndFocus.test.ts`). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed (existing Vite chunk-size and `react-compiler-runtime` warnings only).
+
+**Real browser** (built-in browser pane against `http://localhost:5173`, emulated viewports — **not** a physical touch device):
+| Check | Result |
+|---|---|
+| 1366×900, Black Holes: drag, zoom, Fit, Center on selected, Return to root | Dragged `Event Horizon` (+54, +45 px); Zoom in/out (`59%`→`71%`→`59%`); Fit (`80%`), Center on selected, Return to root (`105%`) all worked with 0 horizontal overflow |
+| 1366×900, Black Holes: Focus Mode + expand + Exit Focus + Full-Screen | Focus Mode narrowed `17` topic nodes to `2` (`Black Holes`, `Event Horizon`); expanding `Event Horizon` inside Focus Mode added `3` nodes (`5` visible); Exit Focus restored all `19` nodes at exact pre-focus positions; Full-Screen hid header and showed `Exit Full Screen` (`139.10×44` px) |
+| 1366×900, Black Holes: Journey ↔ Graph + Edge keyboard Tab | Inspected Evidence in Journey, switched back to Graph with `105%` zoom and exact positions preserved; `20` sequential Tab stops covered all `20` edges with 1 stop per edge (0 duplicate edge-group stops) |
+| 768×1024, Black Holes: touch targets | Graph toolbar (`9` buttons) `44×44`; `ExplorationViewSwitch` `44` px tall; `TopicInfoPanel` close/back `44` px tall; node `+` button `46.2×46.2` at `105%` zoom; 0 horizontal overflow (note: header `Home` link was later updated to `min-h-11` after the initial measurement) |
+| 375×812, Alan Turing: Journey Evidence + Graph Bottom Sheet + Focus + Full-Screen | Journey default (`8` connections, all `8` Evidence panels showed Wikidata P-codes, statement IDs, qualifiers, source links); Graph single-tap opened collapsed sheet (`187.17` px) → expanded (`540.41` px) with internal scroll → collapsed → closed; Focus Mode & Full-Screen worked cleanly |
+| 320×640, One Piece: Cautious spoilers in Journey, Graph, Focus & Bottom Sheet | 0 horizontal overflow; Journey showed `11` hidden cards without Evidence controls and verified 2-step `Reveal`; Graph/Focus/Bottom Sheet masked all unrevealed items with 0 leaked titles/labels. Post-QA fix applied (`max-h-[min(75dvh,100%)]`) for `320×640` expanded sheet header clipping under the spoiler banner |
+| Console | `0` console errors across all steps |
+
+**Not verified**: physical touch device / real Safari iOS / Android Chrome pinch-zoom & safe-area notches (`env(safe-area-inset-*)` is 0 in emulation), and re-running the `320×640` expanded bottom-sheet check after the `max-h-[min(75dvh,100%)]` CSS fix (verified via `tsc -b`, `oxlint`, `build`, and SSR tests).
+
+### Earlier record — Stage 3F.1 + 3F.2 — Mobile navigation and Journey View (committed as `3cf52c1`)
 **Automated** (run after the final code edit): `node --test tests/*.test.ts` — **333 tests, 333 pass, 0 fail** (274 baseline + 25 in `tests/explorationViewState.test.ts` + 34 in `tests/journeyView.test.ts`). `npx tsc -b` clean; the two new test files type-checked separately (they are not covered by `tsc -b`) — clean; `npm run lint` — exit 0, no warnings; `npm run build` passed (Vite chunk-size and `react-compiler-runtime` directive warnings only; not compared against a pre-change build). These tests are server-rendered/pure-logic: there is no DOM, so they **cannot** show that the live workspace keeps its state while the view switches — that part was checked only in the browser (below), plus one source-level structural guard.
 
 **Real browser** (built-in browser pane against the dev server, live Wikipedia/Wikidata, emulated viewports — **not** a physical device):
@@ -112,7 +151,8 @@ Executed after the final code edit of that stage.
 
 ---
 
-## 6. Recommended First Actions for Claude Code
-1. Run `git status` / `git diff` and review the uncommitted Stage 3F.1–3F.2 work; commit only if the owner asks (author as the owner, no AI co-author trailer, never include `.claude/`).
-2. Run `node --test tests/*.test.ts`, `npm run build`, `npm run lint` to confirm the baseline on your machine (333 tests expected).
-3. Do **not** start Stage 3F.3 until the owner has accepted or requested changes to Stage 3F.1–3F.2.
+## 6. Recommended First Actions for Next Session
+1. Run `git status` / `git diff` and review the uncommitted Stage 3F.3 work; commit only if the owner asks (author as the owner, no AI co-author trailer, never include `.claude/`).
+2. Run `node --test tests/*.test.ts`, `npm run build`, `npm run lint` to confirm the baseline on your machine (341 tests expected).
+3. Run the physical-device testing checklist in [PENDING_TASKS.md](PENDING_TASKS.md) if a touch device is available.
+4. Do **not** start Stage 4.1 until the owner has accepted or requested changes to Stage 3F.3.

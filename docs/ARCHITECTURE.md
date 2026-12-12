@@ -1,6 +1,6 @@
 # Wonder — Technical Architecture
 
-This document reflects the **actual current codebase** on `main` (Audit Batch 2 and the Independent Browser QA Corrections are committed as `10bde87`, Stage 3E persistent knowledge caching as `d218b8a`; Stage 3F.1–3F.2, mobile navigation and the Journey view, is implemented but uncommitted). Planned features are excluded or explicitly marked as not yet implemented.
+This document reflects the **actual current codebase** on `main` (Audit Batch 2 + Browser QA Corrections committed as `10bde87`, Stage 3E persistent knowledge caching as `d218b8a`, Stage 3F.1–3F.2 as `3cf52c1`; Stage 3F.3–3F.4 touch-friendly graph/stabilization and Stage 3G.1–3G.2 exploration continuity & performance recovery are implemented and uncommitted). Planned features are excluded or explicitly marked as not yet implemented.
 
 ---
 
@@ -20,21 +20,25 @@ src/
 │   ├── TopicLookupRecovery.tsx     # Failed-lookup screen: editable query, Edit search / Retry, suggestions, curated alternatives
 │   ├── TopicVisual.tsx             # Geometric SVG motifs for curated cards
 │   ├── journey/
-│   │   └── JourneyView.tsx         # Journey view: one topic, grouped related-topic cards, path/breadcrumbs. Presentational; no knowledge state
+│   │   └── JourneyView.tsx         # Journey view: one topic, grouped related-topic cards, inline evidence inspection, path/breadcrumbs. Presentational; no knowledge state
 │   └── graph/
-│       ├── KnowledgeGraphCanvas.tsx # React Flow canvas, ELK/incremental layout, safe-area fit, zoom-band tracking
+│       ├── KnowledgeGraphCanvas.tsx # React Flow canvas, ELK/incremental layout, safe-area fit, camera/focus/fullscreen controls, zoom-band tracking
+│       ├── RelationshipEvidence.tsx # EvidenceDetails & RelationshipEvidenceList (shared by TopicInfoPanel and JourneyView)
 │       ├── SourceAttribution.tsx    # Source & Attribution block (shared by the panel and Journey)
 │       ├── TopicDetailParts.tsx     # TopicThumbnail, LazyDetailsStatus, ExpandConnectionsControl (shared)
-│       ├── TopicGraphEdge.tsx       # Node-aware routed edges + arrows + zoom-aware labels
-│       ├── TopicGraphNode.tsx       # Custom node card + expansion status button + reviewed-safe marker
-│       ├── TopicInfoPanel.tsx       # Slide-over/side panel: details, edge inspect + evidence, spoiler-redacted Structured Knowledge, Connected in Graph
+│       ├── TopicGraphEdge.tsx       # Node-aware routed edges + arrows + touch-friendly zoom-aware labels (single keyboard focus stop)
+│       ├── TopicGraphNode.tsx       # Custom node card + touch-friendly expansion button + reviewed-safe marker
+│       ├── TopicInfoPanel.tsx       # Responsive topic/edge inspector: collapsible bottom sheet (<768px), drawer (768–1023px), docked panel (1024px+)
 │       ├── graphViewContext.ts      # React context: current zoom band + hovered edge (no prop drilling through React Flow)
 │       └── modeBadge.ts             # getModeBadge() (shared by the panel and Journey)
+├── contexts/
+│   └── ExplorationSessionContext.tsx # Ref-backed in-app session owner across routes (unmounts Explore/React Flow on other routes)
 ├── data/
 │   ├── graphs.ts                   # Curated datasets (Black Holes, One Piece) + fallback builder
 │   ├── topics.ts                   # 6 SAMPLE_TOPICS, recent explorations, sample challenges
 │   └── lorePacks/                  # Lazy-loaded bundled packs (onePiecePack.ts, greekMythologyPack.ts)
 ├── hooks/
+│   ├── useExplorationSession.ts    # Hook & snapshot types for ExplorationSessionContext
 │   ├── useExplorationView.ts       # Active view (Journey/Graph) from viewport class + stored explicit choice
 │   └── useLocalStorage.ts          # Graceful localStorage state hook
 ├── layouts/
@@ -47,6 +51,7 @@ src/
     ├── elkLayout.ts                # ELK radial layout for initial graph & Reorganize Graph
     ├── graphAccessibility.ts       # Spoiler-safe aria-labels for nodes and edges (never ids or hidden titles)
     ├── explorationView.ts          # Pure view-preference logic: defaults, validated storage, per-viewport-class choice
+    ├── graphFocus.ts               # Pure Focus Mode filter: selected topic + immediate visible neighbours
     ├── incrementalLayout.ts        # Outward sector placement & collision avoidance
     ├── journeyTrail.ts             # Pure Journey path operations: visit, back, jump, return to root, resolve
     └── zoomLabelPolicy.ts          # Pure semantic-zoom policy: bands, hysteresis, per-edge label visibility
@@ -113,8 +118,15 @@ Routes configured in `src/App.tsx` via `react-router-dom`:
 ## 5. Exploration Views (Graph and Journey)
 Graph and Journey are two presentations of **one** workspace. `ExploreWorkspace` (inside `ExplorePage.tsx`) remains the only owner of exploration state; nothing is duplicated, and there is no second retrieval or graph engine.
 - **Shared by both views**: nodes and relationships, the selected topic, expanded nodes, per-node expansion status and in-flight requests, perspective and category filters, spoiler policy and individual reveals, lazy topic details and their cache, cached-knowledge freshness, and the loading / error / recovery states. The loading pill and error card come from one function (`renderStatusOverlays`), positioned for whichever view is active.
-- **Journey data (`journeyModel.ts`, pure)**: `buildJourneyConnections` starts from `buildConnectedEntries` over the already-filtered ("visible") nodes and edges, so a relationship removed by the perspective or category filter can never become a card, then groups cards per connected topic. Spoiler redaction is applied once here (hidden title, category, snippet and relationship label are replaced; `revealIds` says what a Reveal control reveals), so the view cannot leak what the model withheld. `describeJourneyConnections` says what an empty or incomplete list means (loading, filtered, failed, unexplored, exhausted, no source, partial): partial results are never reported as "no connections". `buildJourneyBreadcrumbs` redacts hidden steps.
-- **Shared presentation rules**: `resolveTopicPresentation` (`topicPresentation.ts`) decides summary (including Cautious's reviewed-wording substitute), live-image suppression, sources, licences, freshness and classification note for the selected topic. `TopicInfoPanel` and `JourneyView` both call it and share `SourceAttribution`, `TopicThumbnail`, `LazyDetailsStatus` and `ExpandConnectionsControl`.
+- **Journey data (`journeyModel.ts`, pure)**: `buildJourneyConnections` starts from `buildConnectedEntries` over the already-filtered ("visible") nodes and edges, so a relationship removed by the perspective or category filter can never become a card, then groups cards per connected topic. Spoiler redaction is applied once here (hidden title, category, snippet, relationship label, and `claims` are replaced/withheld; `revealIds` says what a Reveal control reveals), so the view cannot leak what the model withheld. Non-hidden relations carry `claims` via `getRelationshipEvidence` for inline evidence inspection in `JourneyView` using the shared `RelationshipEvidenceList`. `describeJourneyConnections` says what an empty or incomplete list means (loading, filtered, failed, unexplored, exhausted, no source, partial): partial results are never reported as "no connections". `buildJourneyBreadcrumbs` redacts hidden steps.
+- **Shared presentation rules**: `resolveTopicPresentation` (`topicPresentation.ts`) decides summary (including Cautious's reviewed-wording substitute), live-image suppression, sources, licences, freshness and classification note for the selected topic. `TopicInfoPanel` and `JourneyView` both call it and share `SourceAttribution`, `TopicThumbnail`, `LazyDetailsStatus`, `ExpandConnectionsControl`, and `RelationshipEvidenceList`.
+- **In-App Exploration Continuity & Bounded Performance (Stage 3G.1–3G.2)**:
+  - `ExplorationSessionProvider` (`App.tsx`) holds a ref-backed snapshot of the active exploration (`sessionKey`, `generation`, `search`, `conceptNodes`, `relationshipEdges`, `trail`, `selectedNodeId`/`selectedEdgeId`, `expandedNodeIds`, `perspective`/`categoryFilter`, `revealedSpoilerIds`, `focusMode`, `nodePositionsEntries`, `cameraViewport`, and provider fetch results) across route transitions (`Explore ↔ Home/Trails/Saved/Challenges/Profile`).
+  - `ExplorePage` and `KnowledgeGraphCanvas` unmount cleanly on unrelated routes (zero hidden React Flow canvas). Navigating back to bare `/explore` resumes the active session (skipping ELK layout via `initialNodePositions` and restoring `initialViewport` via `setViewport`), while explicit new-topic URLs increment `generation` and start a fresh session without stale async contamination.
+  - `TopicGraphNode` and `TopicGraphEdge` use `React.memo`, lighter shadows/transitions, and rounded obstacle geometry keys in `TopicGraphEdge` to avoid redundant edge-routing work during drag/pan; `KnowledgeGraphCanvas` skips `setNodes`/`setEdges` visual sync while parked in Journey View.
+  - `TopicInfoPanel` adapts to `< 768 px` as a collapsible bottom sheet (`data-mobile-sheet="collapsed" | "expanded"`, `max-h-[min(75dvh,100%)]`) with explicit expand/collapse controls and accessible internal scrolling, while preserving the `768–1023 px` side drawer and `≥ 1024 px` docked desktop panel.
+  - `KnowledgeGraphCanvas` adds touch-friendly 44×44 px controls (`< 1024 px`), Center on Selected Topic, Return to Root, Focus Mode toggle, and Full-Screen Graph (`fixed inset-0 z-40` on the workspace container without unmounting React Flow), drag/pan click-suppression, `edgesFocusable={false}` / `focusable: false` (eliminating duplicate edge keyboard focus stops), and `isParked` guards to defer `fitView` while Journey is active.
+  - `computeFocusGraph` (`graphFocus.ts`) filters visible nodes/edges down to the selected topic and its immediate visible neighbours without mutating underlying nodes, positions, or active filters.
 - **Path**: `journeyTrail.ts` keeps an array of node ids (root first, capped at 30) in `useState`. Choosing a card or a graph node appends; Back and breadcrumbs only shorten the trail, never touch discovered nodes; `resolveTrail` drops ids whose node no longer exists. Visited topics are never auto-expanded.
 - **View selection**: `useExplorationView` returns `{ view, setView, viewport }`. "Mobile" is `< 768px` (`DESKTOP_MEDIA_QUERY`, the Tailwind `md` breakpoint where the static sidebar takes over), read through `matchMedia` and `useSyncExternalStore` (server snapshot: desktop). Defaults are Journey on mobile and Graph on desktop; an explicit choice is stored per class in `wonder.explorationView` (`{version:1, mobile?, desktop?}`; malformed, foreign or wrong-version data is ignored; storage errors are swallowed).
 - **Keeping the graph alive**: the canvas wrapper is rendered once Graph has been shown (`renderGraph = graphMounted || view === 'graph'`, derived during render) and thereafter only parked while Journey is active — `invisible pointer-events-none absolute inset-0`, `aria-hidden`, and `inert` (React Flow sets `visibility: visible` on its nodes, which would otherwise leave them keyboard-focusable). It is never unmounted by a switch, so node positions, the camera and the layout survive, and the ELK layout is not re-run. A session that only ever uses Journey never mounts it. The info panel is Graph-only; Journey shows the same facts inline.

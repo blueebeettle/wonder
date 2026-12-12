@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from 'react';
+import { memo, useContext, useMemo, useState } from 'react';
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -19,7 +19,7 @@ import { GraphViewContext } from './graphViewContext';
 const DEFAULT_NODE_WIDTH = 200;
 const DEFAULT_NODE_HEIGHT = 76;
 
-export function TopicGraphEdge({
+export const TopicGraphEdge = memo(function TopicGraphEdge({
   id,
   source,
   target,
@@ -39,18 +39,20 @@ export function TopicGraphEdge({
   // changes when nodes change (not on pan/zoom), and the per-edge geometry below is a handful of cheap
   // checks, so this stays well clear of anything resembling a continuous relayout.
   const allNodes = useNodes();
-  const obstacles = useMemo<Rect[]>(
-    () =>
-      allNodes
-        .filter((node) => node.id !== source && node.id !== target && !node.hidden)
-        .map((node) => ({
-          x: node.position.x,
-          y: node.position.y,
-          width: node.measured?.width ?? DEFAULT_NODE_WIDTH,
-          height: node.measured?.height ?? DEFAULT_NODE_HEIGHT,
-        })),
-    [allNodes, source, target]
-  );
+  const obstacleSnapshot = useMemo(() => {
+    const rects: Rect[] = [];
+    let key = '';
+    for (const node of allNodes) {
+      if (node.id === source || node.id === target || node.hidden) continue;
+      const w = node.measured?.width ?? DEFAULT_NODE_WIDTH;
+      const h = node.measured?.height ?? DEFAULT_NODE_HEIGHT;
+      const rx = Math.round(node.position.x);
+      const ry = Math.round(node.position.y);
+      rects.push({ x: node.position.x, y: node.position.y, width: w, height: h });
+      key += `${rx},${ry},${Math.round(w)},${Math.round(h)};`;
+    }
+    return { rects, key };
+  }, [allNodes, source, target]);
 
   const sourceRect: Rect = sourceNode
     ? {
@@ -89,29 +91,39 @@ export function TopicGraphEdge({
   const parallelCount = data?.parallelCount ?? 1;
   const isReversed = data?.isParallelReversed ?? false;
 
+  const sx = Math.round(sourceRect.x);
+  const sy = Math.round(sourceRect.y);
+  const sw = Math.round(sourceRect.width);
+  const sh = Math.round(sourceRect.height);
+  const tx = Math.round(targetRect.x);
+  const ty = Math.round(targetRect.y);
+  const tw = Math.round(targetRect.width);
+  const th = Math.round(targetRect.height);
+  const obstacleKey = obstacleSnapshot.key;
+
   const geometry = useMemo(
     () =>
       computeEdgeGeometry({
         sourceRect,
         targetRect,
-        obstacles,
+        obstacles: obstacleSnapshot.rects,
         parallelIndex,
         parallelCount,
         isReversed,
         labelSize: estimateLabelSize(label),
       }),
-    // Rect objects are rebuilt every render; depend on their values.
+    // Rect objects are rebuilt every render; depend on their rounded values & obstacle key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
-      sourceRect.x,
-      sourceRect.y,
-      sourceRect.width,
-      sourceRect.height,
-      targetRect.x,
-      targetRect.y,
-      targetRect.width,
-      targetRect.height,
-      obstacles,
+      sx,
+      sy,
+      sw,
+      sh,
+      tx,
+      ty,
+      tw,
+      th,
+      obstacleKey,
       parallelIndex,
       parallelCount,
       isReversed,
@@ -183,7 +195,7 @@ export function TopicGraphEdge({
                           : opacity,
                   }),
             }}
-            className={`nodrag nopan absolute cursor-pointer rounded-full border px-2 py-0.5 text-[10px] font-medium tracking-tight transition-all duration-200 ${
+            className={`nodrag nopan absolute cursor-pointer rounded-full border min-h-8 px-2.5 py-1 text-[11px] font-medium tracking-tight transition-colors duration-150 before:absolute before:-inset-2 before:content-[''] lg:min-h-0 lg:px-2 lg:py-0.5 lg:text-[10px] lg:before:hidden ${
               visibility === 'hidden'
                 ? 'pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100'
                 : 'pointer-events-auto'
@@ -201,4 +213,4 @@ export function TopicGraphEdge({
       )}
     </>
   );
-}
+});

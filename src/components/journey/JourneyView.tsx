@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
+  ChevronDown,
   ChevronRight,
   Eye,
+  GitCommitHorizontal,
   House,
   Info,
   Loader2,
@@ -32,6 +34,7 @@ import type {
   NodeExpansionStatus,
 } from '../../types/graph';
 import type { KnowledgeTopic, SpoilerPolicy } from '../../types/knowledge';
+import { RelationshipEvidenceList } from '../graph/RelationshipEvidence';
 import { SourceAttribution } from '../graph/SourceAttribution';
 import {
   ExpandConnectionsControl,
@@ -129,6 +132,7 @@ export function JourneyView({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const crumbsRef = useRef<HTMLOListElement>(null);
   const isFirstTopicRef = useRef(true);
+  const [openEvidenceKey, setOpenEvidenceKey] = useState<string | null>(null);
 
   const currentId = topic?.id ?? '';
   const topicHidden = hiddenSpoilerNodeIds.has(currentId);
@@ -520,91 +524,163 @@ export function JourneyView({
                 <ul className="mt-3 space-y-2">
                   {connections.map((c) => {
                     const anyHidden = c.topicHidden || c.revealIds.length > 0;
+                    const inspectableRelations = c.topicHidden
+                      ? []
+                      : c.relations.filter(
+                          (r) => !r.hidden && r.claims.length > 0
+                        );
                     return (
                       <li
                         key={c.nodeId}
                         data-spoiler-hidden={anyHidden ? 'true' : undefined}
-                        className="flex items-stretch gap-2 rounded-xl border border-white/[0.08] bg-[#1A1E26] transition-colors hover:border-[#8B7CF6]/40 hover:bg-[#212631]"
+                        className="rounded-xl border border-white/[0.08] bg-[#1A1E26] transition-colors hover:border-[#8B7CF6]/40"
                       >
-                        <button
-                          type="button"
-                          onClick={() => onSelectTopic(c.nodeId)}
-                          aria-label={
-                            c.topicHidden
-                              ? 'Open protected topic'
-                              : `Open ${c.title}: ${c.relations
-                                  .map((r) => r.label)
-                                  .join('; ')}`
-                          }
-                          className="min-h-14 min-w-0 flex-1 rounded-xl px-3.5 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#8B7CF6]"
-                        >
-                          <span className="flex items-center justify-between gap-2">
-                            <span
-                              className={`block truncate text-sm font-medium ${
-                                c.topicHidden
-                                  ? 'italic text-[#999BA5]'
-                                  : 'text-[#F2EFE9]'
-                              }`}
-                            >
-                              {c.title}
-                            </span>
-                            {c.isExplored && !c.topicHidden && (
-                              <span className="shrink-0 rounded-full bg-[#38BDF8]/10 px-2 py-0.5 text-[10px] text-[#7DD3FC]">
-                                Explored
-                              </span>
-                            )}
-                          </span>
-                          <span className="mt-1 block space-y-0.5">
-                            {c.relations.map((r) => {
-                              const DirectionIcon =
-                                r.direction === 'outgoing'
-                                  ? ArrowUpRight
-                                  : ArrowDownLeft;
-                              return (
-                                <span
-                                  key={r.edgeId}
-                                  className="flex items-center gap-1.5 text-xs text-[#9CA3AF]"
-                                >
-                                  <DirectionIcon
-                                    className="h-3 w-3 shrink-0 text-[#8B7CF6]"
-                                    aria-hidden="true"
-                                  />
-                                  <span className="truncate">{r.label}</span>
-                                  {!r.hidden && r.evidenceCount > 1 && (
-                                    <span className="shrink-0 text-[#6B7280]">
-                                      · {r.evidenceCount} claims
-                                    </span>
-                                  )}
-                                  <span className="sr-only">
-                                    {r.direction === 'outgoing'
-                                      ? 'from this topic'
-                                      : 'pointing to this topic'}
-                                  </span>
-                                </span>
-                              );
-                            })}
-                          </span>
-                          {c.snippet && (
-                            <span className="mt-1.5 line-clamp-2 block text-xs leading-relaxed text-[#6B7280]">
-                              {c.snippet}
-                            </span>
-                          )}
-                          {c.category && (
-                            <span className="mt-1.5 block text-[10px] uppercase tracking-wider text-[#525866]">
-                              {c.category}
-                            </span>
-                          )}
-                        </button>
-                        {c.revealIds.length > 0 && (
+                        <div className="flex items-stretch gap-2">
                           <button
                             type="button"
-                            onClick={() => c.revealIds.forEach((id) => onReveal(id))}
-                            aria-label="Reveal hidden connection"
-                            className="m-2 inline-flex min-h-11 shrink-0 items-center gap-1 self-center rounded-lg border border-amber-400/35 bg-amber-400/10 px-3 text-xs font-medium text-amber-200 hover:bg-amber-400/20"
+                            onClick={() => onSelectTopic(c.nodeId)}
+                            aria-label={
+                              c.topicHidden
+                                ? 'Open protected topic'
+                                : `Open ${c.title}: ${c.relations
+                                    .map((r) => r.label)
+                                    .join('; ')}`
+                            }
+                            className="min-h-14 min-w-0 flex-1 rounded-xl px-3.5 py-3 text-left transition-colors hover:bg-[#212631] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#8B7CF6]"
                           >
-                            <Eye className="h-3.5 w-3.5" />
-                            Reveal
+                            <span className="flex items-center justify-between gap-2">
+                              <span
+                                className={`block truncate text-sm font-medium ${
+                                  c.topicHidden
+                                    ? 'italic text-[#999BA5]'
+                                    : 'text-[#F2EFE9]'
+                                }`}
+                              >
+                                {c.title}
+                              </span>
+                              {c.isExplored && !c.topicHidden && (
+                                <span className="shrink-0 rounded-full bg-[#38BDF8]/10 px-2 py-0.5 text-[10px] text-[#7DD3FC]">
+                                  Explored
+                                </span>
+                              )}
+                            </span>
+                            <span className="mt-1 block space-y-0.5">
+                              {c.relations.map((r) => {
+                                const DirectionIcon =
+                                  r.direction === 'outgoing'
+                                    ? ArrowUpRight
+                                    : ArrowDownLeft;
+                                return (
+                                  <span
+                                    key={r.edgeId}
+                                    className="flex items-center gap-1.5 text-xs text-[#9CA3AF]"
+                                  >
+                                    <DirectionIcon
+                                      className="h-3 w-3 shrink-0 text-[#8B7CF6]"
+                                      aria-hidden="true"
+                                    />
+                                    <span className="truncate">{r.label}</span>
+                                    {!r.hidden && r.evidenceCount > 1 && (
+                                      <span className="shrink-0 text-[#6B7280]">
+                                        · {r.evidenceCount} claims
+                                      </span>
+                                    )}
+                                    <span className="sr-only">
+                                      {r.direction === 'outgoing'
+                                        ? 'from this topic'
+                                        : 'pointing to this topic'}
+                                    </span>
+                                  </span>
+                                );
+                              })}
+                            </span>
+                            {c.snippet && (
+                              <span className="mt-1.5 line-clamp-2 block text-xs leading-relaxed text-[#6B7280]">
+                                {c.snippet}
+                              </span>
+                            )}
+                            {c.category && (
+                              <span className="mt-1.5 block text-[10px] uppercase tracking-wider text-[#525866]">
+                                {c.category}
+                              </span>
+                            )}
                           </button>
+                          {c.revealIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                c.revealIds.forEach((id) => onReveal(id))
+                              }
+                              aria-label="Reveal hidden connection"
+                              className="m-2 inline-flex min-h-11 shrink-0 items-center gap-1 self-center rounded-lg border border-amber-400/35 bg-amber-400/10 px-3 text-xs font-medium text-amber-200 hover:bg-amber-400/20"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              Reveal
+                            </button>
+                          )}
+                        </div>
+
+                        {inspectableRelations.length > 0 && (
+                          <div className="border-t border-white/[0.06] px-3 py-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {inspectableRelations.map((r) => {
+                                const key = `${currentId}::${r.edgeId}`;
+                                const isOpen = openEvidenceKey === key;
+                                const panelId = `journey-evidence-${r.edgeId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                                return (
+                                  <button
+                                    key={r.edgeId}
+                                    type="button"
+                                    aria-expanded={isOpen}
+                                    aria-controls={panelId}
+                                    onClick={() =>
+                                      setOpenEvidenceKey((prev) =>
+                                        prev === key ? null : key
+                                      )
+                                    }
+                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-xs text-[#9CA3AF] transition-colors hover:bg-[#212631] hover:text-[#F2EFE9] lg:min-h-7 lg:text-[11px]"
+                                  >
+                                    <GitCommitHorizontal
+                                      className="h-3.5 w-3.5 text-[#8B7CF6]"
+                                      aria-hidden="true"
+                                    />
+                                    <span>
+                                      {inspectableRelations.length > 1
+                                        ? `${r.label} evidence`
+                                        : 'Evidence'}
+                                      {r.evidenceCount > 1
+                                        ? ` (${r.evidenceCount} claims)`
+                                        : ''}
+                                    </span>
+                                    <ChevronDown
+                                      className={`h-3 w-3 transition-transform ${
+                                        isOpen ? 'rotate-180' : ''
+                                      }`}
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {inspectableRelations.map((r) => {
+                              const key = `${currentId}::${r.edgeId}`;
+                              if (openEvidenceKey !== key) return null;
+                              const panelId = `journey-evidence-${r.edgeId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                              return (
+                                <div
+                                  key={r.edgeId}
+                                  id={panelId}
+                                  className="mt-2 pb-1.5"
+                                >
+                                  <RelationshipEvidenceList
+                                    claims={r.claims}
+                                    compact
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
                         )}
                       </li>
                     );

@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   ArrowRight,
   Bookmark,
+  ChevronDown,
+  ChevronUp,
   Database,
   ExternalLink,
   Eye,
@@ -34,6 +36,7 @@ import type {
   NodeExpansionStatus,
 } from '../../types/graph';
 import { getModeBadge } from './modeBadge';
+import { EvidenceDetails, RelationshipEvidenceList } from './RelationshipEvidence';
 import { SourceAttribution } from './SourceAttribution';
 import {
   ExpandConnectionsControl,
@@ -78,67 +81,43 @@ interface TopicInfoPanelProps {
   isFictionalContext?: boolean;
   onClose: () => void;
   scrollPositionsRef?: React.MutableRefObject<Map<string, number>>;
+  /** Mobile bottom sheet state (< 768 px only; desktop/tablet always show full panel). */
+  isMobileSheetExpanded?: boolean;
+  onToggleMobileSheet?: () => void;
+  isFullscreen?: boolean;
 }
 
-/** Provenance of one original claim behind a relationship (statement, qualifiers, references, source). */
-function EvidenceDetails({
-  claim,
-  hideQualifiers = false,
+function getSheetContainerClass(
+  isMobileSheetExpanded: boolean,
+  isFullscreen: boolean
+): string {
+  const heightClass = isMobileSheetExpanded
+    ? 'max-h-[min(75dvh,100%)]'
+    : 'max-h-full';
+  const bottomSafe = isFullscreen
+    ? 'pb-[calc(1rem+env(safe-area-inset-bottom))]'
+    : 'pb-4';
+  return `absolute inset-x-0 bottom-0 z-30 flex w-full flex-col rounded-t-2xl border-t border-white/[0.1] bg-[#14171D] px-4 pt-2.5 ${bottomSafe} shadow-[0_-12px_36px_rgba(0,0,0,0.55)] ${heightClass} md:inset-y-0 md:right-0 md:left-auto md:bottom-auto md:max-h-none md:w-80 md:max-w-xs md:rounded-none md:border-t-0 md:border-l md:border-white/[0.07] md:p-6 md:shadow-2xl lg:static lg:w-96 lg:max-w-none lg:shadow-none`;
+}
+
+function MobileSheetHandle({
+  expanded,
+  onToggle,
 }: {
-  claim: GraphRelationshipEdge;
-  hideQualifiers?: boolean;
+  expanded: boolean;
+  onToggle?: () => void;
 }) {
+  if (!onToggle) return null;
   return (
-    <div className="mt-1.5 space-y-1 text-[11px] text-[#9CA3AF]">
-      {claim.continuity && (
-        <p>
-          Continuity: <span className="text-[#F2EFE9]">{claim.continuity}</span>
-        </p>
-      )}
-      {!hideQualifiers && claim.qualifiers && claim.qualifiers.length > 0 && (
-        <ul className="space-y-0.5">
-          {claim.qualifiers.map((q, idx) => (
-            <li key={`${q.propertyId}-${idx}`}>
-              {q.propertyLabel ?? q.propertyId}:{' '}
-              <span className="text-[#F2EFE9]">{q.value}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {claim.statementId && (
-        <p className="break-all font-mono text-[10px] text-[#6B7280]">
-          Statement: {claim.statementId}
-          {claim.additionalStatementIds &&
-            claim.additionalStatementIds.length > 0 && (
-              <span>
-                {' '}
-                (+{claim.additionalStatementIds.length} supporting claim
-                {claim.additionalStatementIds.length > 1 ? 's' : ''})
-              </span>
-            )}
-        </p>
-      )}
-      <p>
-        References:{' '}
-        <span className="text-[#F2EFE9]">{claim.references?.length ?? 0}</span>
-      </p>
-      {claim.provenance && (
-        <p>
-          Source:{' '}
-          {claim.provenance.url ? (
-            <a
-              href={claim.provenance.url}
-              target="_blank"
-              rel="noreferrer"
-              className="text-[#7DD3FC] hover:underline"
-            >
-              {claim.provenance.title}
-            </a>
-          ) : (
-            <span className="text-[#F2EFE9]">{claim.provenance.title}</span>
-          )}
-        </p>
-      )}
+    <div className="mb-1.5 flex justify-center md:hidden">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-label={expanded ? 'Collapse topic sheet' : 'Expand topic sheet'}
+        className="flex h-6 w-16 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-[#8B7CF6]"
+      >
+        <span className="h-1 w-10 rounded-full bg-white/20" />
+      </button>
     </div>
   );
 }
@@ -179,8 +158,13 @@ export function TopicInfoPanel({
   isFictionalContext = false,
   onClose,
   scrollPositionsRef,
+  isMobileSheetExpanded = true,
+  onToggleMobileSheet,
+  isFullscreen = false,
 }: TopicInfoPanelProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const sheetClass = getSheetContainerClass(isMobileSheetExpanded, isFullscreen);
+  const bodyVisibilityClass = isMobileSheetExpanded ? 'block' : 'hidden md:block';
   const activeScrollKey = selectedEdge
     ? `edge:${selectedEdge.id}`
     : `node:${selectedNode.id}`;
@@ -205,28 +189,54 @@ export function TopicInfoPanel({
       return (
         <aside
           aria-label="Relationship details"
-          className="absolute inset-y-0 right-0 z-20 flex w-full max-w-sm flex-col border-l border-white/[0.07] bg-[#14171D] p-6 shadow-2xl lg:static lg:w-96 lg:shadow-none"
+          data-mobile-sheet={isMobileSheetExpanded ? 'expanded' : 'collapsed'}
+          className={sheetClass}
         >
+          <MobileSheetHandle
+            expanded={isMobileSheetExpanded}
+            onToggle={onToggleMobileSheet}
+          />
           <div className="flex items-start justify-between gap-3">
             <div>
               <span className="text-[11px] font-medium uppercase tracking-wider text-[#999BA5]">
                 Relationship
               </span>
-              <h2 className="font-editorial mt-1.5 text-2xl font-normal text-[#F0EFEA]">
+              <h2 className="font-editorial mt-1 text-xl font-normal text-[#F0EFEA] md:mt-1.5 md:text-2xl">
                 Hidden relationship
               </h2>
             </div>
-            <button
-              type="button"
-              onClick={() => onSelectEdge?.(null)}
-              aria-label="Back to node details"
-              className="rounded-lg border border-white/[0.08] bg-[#191B21] px-2.5 py-1.5 text-xs text-[#999BA5] hover:text-[#F0EFEA]"
-            >
-              Back
-            </button>
+            <div className="flex items-center gap-1.5">
+              {onToggleMobileSheet && (
+                <button
+                  type="button"
+                  onClick={onToggleMobileSheet}
+                  aria-expanded={isMobileSheetExpanded}
+                  aria-label={
+                    isMobileSheetExpanded
+                      ? 'Collapse relationship details'
+                      : 'Expand relationship details'
+                  }
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-white/[0.08] bg-[#191B21] text-[#999BA5] hover:text-[#F0EFEA] md:hidden"
+                >
+                  {isMobileSheetExpanded ? (
+                    <ChevronDown className="h-4 w-4" />
+                  ) : (
+                    <ChevronUp className="h-4 w-4" />
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onSelectEdge?.(null)}
+                aria-label="Back to node details"
+                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-white/[0.08] bg-[#191B21] px-3 text-xs text-[#999BA5] hover:text-[#F0EFEA] lg:min-h-0 lg:px-2.5 lg:py-1.5"
+              >
+                Back
+              </button>
+            </div>
           </div>
 
-          <div className="mt-5 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-4 text-xs space-y-3">
+          <div className={`${bodyVisibilityClass} mt-4 space-y-3 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-4 text-xs md:mt-5`}>
             <div className="flex items-start gap-2 text-amber-200">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
               <span>
@@ -240,7 +250,7 @@ export function TopicInfoPanel({
               <button
                 type="button"
                 onClick={() => onRevealSpoiler(selectedEdge.id)}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/15 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-400/25"
+                className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/15 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-400/25 lg:min-h-0"
               >
                 <Eye className="h-3.5 w-3.5" />
                 Reveal this relationship
@@ -259,8 +269,13 @@ export function TopicInfoPanel({
     return (
       <aside
         aria-label="Relationship details"
-        className="absolute inset-y-0 right-0 z-20 flex w-full max-w-sm flex-col border-l border-white/[0.07] bg-[#14171D] p-6 shadow-2xl lg:static lg:w-96 lg:shadow-none"
+        data-mobile-sheet={isMobileSheetExpanded ? 'expanded' : 'collapsed'}
+        className={sheetClass}
       >
+        <MobileSheetHandle
+          expanded={isMobileSheetExpanded}
+          onToggle={onToggleMobileSheet}
+        />
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -274,25 +289,48 @@ export function TopicInfoPanel({
                 </span>
               )}
             </div>
-            <h2 className="font-editorial mt-1.5 text-2xl font-normal text-[#F2EFE9]">
+            <h2 className="font-editorial mt-1 text-xl font-normal text-[#F2EFE9] md:mt-1.5 md:text-2xl">
               {selectedEdge.label}
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onSelectEdge?.(null)}
-            aria-label="Back to node details"
-            className="rounded-lg border border-white/[0.08] bg-[#1A1E26] px-2.5 py-1.5 text-xs text-[#9CA3AF] hover:text-[#F2EFE9]"
-          >
-            Back
-          </button>
+          <div className="flex items-center gap-1.5">
+            {onToggleMobileSheet && (
+              <button
+                type="button"
+                onClick={onToggleMobileSheet}
+                aria-expanded={isMobileSheetExpanded}
+                aria-label={
+                  isMobileSheetExpanded
+                    ? 'Collapse relationship details'
+                    : 'Expand relationship details'
+                }
+                className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-white/[0.08] bg-[#1A1E26] text-[#9CA3AF] hover:text-[#F2EFE9] md:hidden"
+              >
+                {isMobileSheetExpanded ? (
+                  <ChevronDown className="h-4 w-4" />
+                ) : (
+                  <ChevronUp className="h-4 w-4" />
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onSelectEdge?.(null)}
+              aria-label="Back to node details"
+              className="inline-flex min-h-11 items-center justify-center rounded-lg border border-white/[0.08] bg-[#1A1E26] px-3 text-xs text-[#9CA3AF] hover:text-[#F2EFE9] lg:min-h-0 lg:px-2.5 lg:py-1.5"
+            >
+              Back
+            </button>
+          </div>
         </div>
 
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
-          className="mt-5 flex-1 space-y-4 overflow-y-auto pr-1 text-xs"
+          tabIndex={0}
+          aria-label="Relationship details content"
+          className={`${bodyVisibilityClass} mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1 text-xs focus-visible:outline-2 focus-visible:outline-[#8B7CF6] md:mt-5`}
         >
           <div className="rounded-xl border border-white/[0.07] bg-[#181C24] p-4">
             <button
@@ -345,35 +383,7 @@ export function TopicInfoPanel({
               <h3 className="text-[11px] font-medium uppercase tracking-wider text-[#9CA3AF]">
                 Evidence & Provenance · {evidence.length} claims
               </h3>
-              <p className="text-[11px] leading-relaxed text-[#6B7280]">
-                These claims state the same relationship in the same context,
-                so they are shown once on the graph. Each original claim is
-                kept below.
-              </p>
-              <ul className="space-y-2">
-                {evidence.map((claim) => (
-                  <li
-                    key={claim.id}
-                    className="rounded-lg border border-white/[0.06] bg-[#14171D] px-3 py-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-[#F2EFE9]">
-                        {claim.label}
-                      </span>
-                      {claim.propertyId && (
-                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#7DD3FC]">
-                          {claim.propertyId}
-                        </span>
-                      )}
-                    </div>
-                    <EvidenceDetails claim={claim} />
-                  </li>
-                ))}
-              </ul>
-              <p className="pt-1 text-[10px] leading-relaxed text-[#6B7280]">
-                Relationships reflect structured claims from the active data
-                source and are not independently verified facts.
-              </p>
+              <RelationshipEvidenceList claims={evidence} />
             </section>
           ) : (
             <>
@@ -458,28 +468,54 @@ export function TopicInfoPanel({
     return (
       <aside
         aria-label="Topic details"
-        className="absolute inset-y-0 right-0 z-20 flex w-full max-w-sm flex-col border-l border-white/[0.07] bg-[#14171D] p-6 shadow-2xl lg:static lg:w-96 lg:shadow-none"
+        data-mobile-sheet={isMobileSheetExpanded ? 'expanded' : 'collapsed'}
+        className={sheetClass}
       >
+        <MobileSheetHandle
+          expanded={isMobileSheetExpanded}
+          onToggle={onToggleMobileSheet}
+        />
         <div className="flex items-start justify-between gap-3">
           <div>
             <span className="text-[11px] font-medium uppercase tracking-wider text-[#999BA5]">
               Hidden
             </span>
-            <h2 className="font-editorial mt-1.5 text-2xl font-normal text-[#F0EFEA]">
+            <h2 className="font-editorial mt-1 text-xl font-normal text-[#F0EFEA] md:mt-1.5 md:text-2xl">
               Spoiler hidden
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close topic panel"
-            className="rounded-lg border border-white/[0.08] bg-[#191B21] p-1.5 text-[#999BA5] hover:text-[#F0EFEA] lg:hidden"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {onToggleMobileSheet && (
+              <button
+                type="button"
+                onClick={onToggleMobileSheet}
+                aria-expanded={isMobileSheetExpanded}
+                aria-label={
+                  isMobileSheetExpanded
+                    ? 'Collapse topic details'
+                    : 'Expand topic details'
+                }
+                className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-white/[0.08] bg-[#191B21] text-[#999BA5] hover:text-[#F0EFEA] md:hidden"
+              >
+                {isMobileSheetExpanded ? (
+                  <ChevronDown className="h-4 w-4" />
+                ) : (
+                  <ChevronUp className="h-4 w-4" />
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close topic panel"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-white/[0.08] bg-[#191B21] text-[#999BA5] hover:text-[#F0EFEA] lg:hidden"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="mt-5 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-4 text-xs space-y-3">
+        <div className={`${bodyVisibilityClass} mt-4 space-y-3 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-4 text-xs md:mt-5`}>
           <div className="flex items-start gap-2 text-amber-200">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
             <span>
@@ -493,7 +529,7 @@ export function TopicInfoPanel({
             <button
               type="button"
               onClick={() => onRevealSpoiler(selectedNode.id)}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/15 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-400/25"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/15 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-400/25 lg:min-h-0"
             >
               <Eye className="h-3.5 w-3.5" />
               Reveal this topic
@@ -507,8 +543,13 @@ export function TopicInfoPanel({
   return (
     <aside
       aria-label="Topic details"
-      className="absolute inset-y-0 right-0 z-20 flex w-full max-w-sm flex-col border-l border-white/[0.07] bg-[#14171D] p-6 shadow-2xl lg:static lg:w-96 lg:shadow-none"
+      data-mobile-sheet={isMobileSheetExpanded ? 'expanded' : 'collapsed'}
+      className={sheetClass}
     >
+      <MobileSheetHandle
+        expanded={isMobileSheetExpanded}
+        onToggle={onToggleMobileSheet}
+      />
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -521,37 +562,85 @@ export function TopicInfoPanel({
               {modeBadge.label}
             </span>
           </div>
-          <h2 className="font-editorial mt-1.5 text-2xl font-normal text-[#F2EFE9]">
+          <h2 className="font-editorial mt-1 truncate text-xl font-normal text-[#F2EFE9] md:mt-1.5 md:whitespace-normal md:text-2xl">
             {selectedNode.title}
           </h2>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             disabled
             title="Saving topics is not yet implemented"
-            className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#1A1E26] px-2.5 py-1.5 text-xs text-[#6B7280]"
+            className="hidden cursor-not-allowed items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#1A1E26] px-2.5 py-1.5 text-xs text-[#6B7280] md:inline-flex"
           >
             <Bookmark className="h-3.5 w-3.5" />
             Soon
           </button>
+          {onToggleMobileSheet && (
+            <button
+              type="button"
+              onClick={onToggleMobileSheet}
+              aria-expanded={isMobileSheetExpanded}
+              aria-label={
+                isMobileSheetExpanded
+                  ? 'Collapse topic details'
+                  : 'Expand topic details'
+              }
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-white/[0.08] bg-[#1A1E26] text-[#9CA3AF] hover:text-[#F2EFE9] md:hidden"
+            >
+              {isMobileSheetExpanded ? (
+                <ChevronDown className="h-4 w-4" />
+              ) : (
+                <ChevronUp className="h-4 w-4" />
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
             aria-label="Close topic panel"
-            className="rounded-lg border border-white/[0.08] bg-[#1A1E26] p-1.5 text-[#9CA3AF] hover:text-[#F2EFE9] lg:hidden"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-white/[0.08] bg-[#1A1E26] text-[#9CA3AF] hover:text-[#F2EFE9] lg:hidden"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       </div>
 
+      {/* Collapsed mobile summary + quick action */}
+      {!isMobileSheetExpanded && (
+        <div className="mt-2 space-y-2 md:hidden">
+          {displaySummary && (
+            <p className="line-clamp-2 text-xs leading-relaxed text-[#9CA3AF]">
+              {displaySummary}
+            </p>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[#6B7280]">
+              {connectedEntries.length}{' '}
+              {connectedEntries.length === 1 ? 'connection' : 'connections'}
+            </span>
+            {canExpand && (
+              <ExpandConnectionsControl
+                nodeId={selectedNode.id}
+                status={expansionStatus}
+                graphLimitReached={graphLimitReached}
+                error={expansionError}
+                note={expansionNote}
+                onExpand={onExpandNode}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Scrollable body */}
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className="mt-4 flex-1 space-y-5 overflow-y-auto pr-1"
+        tabIndex={0}
+        aria-label="Topic details content"
+        className={`${bodyVisibilityClass} mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pr-1 focus-visible:outline-2 focus-visible:outline-[#8B7CF6]`}
       >
         {classificationNote && (
           <div
@@ -933,16 +1022,16 @@ export function TopicInfoPanel({
                       </button>
                       {(isConnectedNodeHidden || isConnectedEdgeHidden) &&
                         onRevealSpoiler && (
-                          <button
-                            type="button"
-                            onClick={() => onRevealSpoiler(revealTargetId)}
-                            aria-label="Reveal hidden connection"
-                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-400/35 bg-amber-400/10 px-2 py-1 text-[10px] font-medium text-amber-200 hover:bg-amber-400/20"
-                          >
-                            <Eye className="h-3 w-3" />
-                            Reveal
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => onRevealSpoiler(revealTargetId)}
+                          aria-label="Reveal hidden connection"
+                          className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md border border-amber-400/35 bg-amber-400/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-400/20 lg:min-h-0 lg:px-2 lg:text-[10px]"
+                        >
+                          <Eye className="h-3 w-3" />
+                          Reveal
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onSelectEdge?.(edgeId)}
@@ -951,7 +1040,7 @@ export function TopicInfoPanel({
                             ? 'Inspect hidden relationship'
                             : `Inspect ${relation} relationship`
                         }
-                        className="shrink-0 rounded-md border border-white/[0.08] bg-[#14171D] px-2 py-1 text-[10px] text-[#9CA3AF] hover:text-[#F2EFE9]"
+                        className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-white/[0.08] bg-[#14171D] px-3 text-xs text-[#9CA3AF] hover:text-[#F2EFE9] lg:min-h-0 lg:px-2 lg:py-1 lg:text-[10px]"
                       >
                         Edge
                       </button>

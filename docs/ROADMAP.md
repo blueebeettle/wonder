@@ -1,6 +1,6 @@
 # Wonder — Development Roadmap
 
-Stages 1–2 and 3F.1–3F.2 below are implemented (see each heading for its commit state); every other stage is **pending**. Details are in [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md).
+Stages 1–2 and 3F.1–3F.3 below are implemented (see each heading for its commit state); every other stage is **pending**. Details are in [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md).
 
 ---
 
@@ -32,7 +32,7 @@ All six findings were corrected and covered by deterministic tests; see [PENDING
 
 ---
 
-## 3. Stage 3F.1 — Mobile Navigation and Responsive Shell *(Implemented — uncommitted, awaiting owner review)*
+## 3. Stage 3F.1 — Mobile Navigation and Responsive Shell *(Committed as `3cf52c1`)*
 - ✅ Bottom navigation below 768 px (Home, Explore, My Trails, Saved, Profile) in the layout's own flex column, so it never covers content; Challenges stays in the menu drawer. The desktop sidebar and its collapse behaviour are unchanged.
 - ✅ Safe-area handling (`viewport-fit=cover`, `env(safe-area-inset-*)`) and `100dvh` shell; 44×44 touch targets on the navigation, drawer, view switch, filter controls and Journey controls below 768 px; no horizontal overflow at 320 px.
 - ✅ Compact mobile filter controls: a "Filters" disclosure holds the perspective, spoiler-policy and category groups below 768 px (always visible from 768 px).
@@ -40,7 +40,7 @@ All six findings were corrected and covered by deterministic tests; see [PENDING
 
 ---
 
-## 4. Stage 3F.2 — Journey View *(Implemented — uncommitted, awaiting owner review)*
+## 4. Stage 3F.2 — Journey View *(Committed as `3cf52c1`)*
 - ✅ Topic-first exploration alternative to the graph: selected topic with classification, summary, licensed image, source attribution and freshness; related-topic cards (grouped per topic, with direction and every relationship label); loading / empty / partial / error / filtered states; Expand Connections with the existing limits.
 - ✅ Session path: Back, breadcrumbs, Return to start, discovered-topic count. Selecting a card navigates inside the same workspace; visited topics are not auto-expanded and nothing discovered is lost by going back.
 - ✅ Graph/Journey switch; Journey is the default below 768 px and Graph from 768 px; the explicit choice is remembered separately for each in `wonder.explorationView`.
@@ -49,10 +49,21 @@ All six findings were corrected and covered by deterministic tests; see [PENDING
 
 ---
 
-## 5. Stage 3F.3 — Touch-Friendly Graph *(Pending)*
-- Larger touch targets, single-tap selection, and explicit expansion controls.
-- Collapsible bottom sheets, full-screen graph mode, and focus mode for immediate neighbours.
-- Improved camera controls, semantic zoom refinements, and simplified touch navigation.
+## 5. Stage 3F.3 & 3F.4 — Touch-Friendly Graph & Mobile Stabilization *(Implemented — uncommitted, physical-device QA failed)*
+- ✅ Touch-friendly controls, collapsible mobile bottom sheet, Full-Screen Graph, Focus Mode, Journey evidence inspection, and tablet toolbar wrapping implemented.
+- ❌ **Physical-device acceptance failed** on Android via Cloudflare Quick Tunnel (lag, route-switch reset, crowded UI, small default nodes, large toolbar, redundant mobile nav).
+
+## 5B. Stage 3G.1 & 3G.2 — Exploration Continuity & Performance Recovery *(Implemented — uncommitted, awaiting owner review)*
+- ✅ **3G.1 Exploration continuity**: `ExplorationSessionContext` preserves root/selected topic, discovered nodes/edges, Journey trail, expanded topics, node positions, camera viewport, filters, spoiler reveals, and Focus Mode across all in-app routes while unmounting React Flow on unrelated routes.
+- ✅ **3G.2 Performance recovery**: `React.memo` on nodes/edges, stabilized edge obstacle keys, parked-graph `setNodes`/`setEdges` skip, lighter node shadows/transitions, and dev-vs-prod benchmarking.
+- ⏳ **3G.3 Mobile Visual Redesign (Pending)**: Address crowded mobile UI, default node sizing, toolbar footprint, and redundant mobile navigation controls.
+- ✅ Larger touch targets (`≥ 44×44` CSS px for mobile & tablet controls without increasing desktop `≥ 1024 px` density), single-tap selection, explicit expansion controls, and drag/pan click suppression.
+- ✅ Collapsible mobile bottom sheet (`TopicInfoPanel` adapted for `< 768 px` with collapsed/expanded states, safe-area padding, and accessible internal scrolling; desktop panel preserved).
+- ✅ Full-screen graph mode (`fixed inset-0 z-40` without unmounting React Flow) with an obvious `Exit Full Screen` control and `Escape` support.
+- ✅ Presentation-only Focus Mode (`computeFocusGraph`) emphasizing the selected topic and immediate visible neighbours while preserving positions, filters, spoilers, and in-mode expansion.
+- ✅ Camera controls: `Zoom in`, `Zoom out`, `Fit to view`, `Center on selected topic`, `Return to root topic`.
+- ✅ Graph usability: single keyboard focus stop per edge (`edgesFocusable={false}` / `focusable: false`), touch-friendly edge label hit areas, and parked-graph `fitView` guards.
+- ✅ Journey View inline relationship evidence inspection reusing `RelationshipEvidenceList` and `getRelationshipEvidence` with full spoiler redaction.
 
 ---
 

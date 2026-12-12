@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import {
   Check,
@@ -25,7 +26,9 @@ function getCategoryAccent(
   return 'bg-[#9CA3AF]';
 }
 
-export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
+export const TopicGraphNode = memo(function TopicGraphNode({
+  data,
+}: NodeProps<Node<TopicNodeData>>) {
   const {
     id,
     title,
@@ -62,7 +65,7 @@ export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
 
   return (
     <div
-      className={`group relative rounded-2xl border px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.38)] transition-all duration-200 ${
+      className={`group relative rounded-2xl border px-4 py-3 shadow-md transition-colors duration-150 ${
         isCentral ? 'w-[228px] min-h-[86px]' : 'w-[200px] min-h-[76px]'
       } ${stateClasses} ${isDimmed ? 'opacity-55' : 'opacity-100'} ${
         isNewlyAdded ? 'motion-safe:animate-[fadeIn_220ms_ease-out]' : ''
@@ -121,8 +124,8 @@ export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
                   : expansionStatus === 'exhausted'
                     ? 'No further connections available'
                     : expansionStatus === 'failed'
-                      ? 'Expansion failed — click to retry'
-                      : 'Expand connections (or double-click)'
+                      ? 'Expansion failed — tap to retry'
+                      : 'Expand connections'
             }
             aria-label={
               expansionStatus === 'loading'
@@ -135,7 +138,7 @@ export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
                       ? `Retry expanding ${title}`
                       : `Expand ${title}`
             }
-            className={`nodrag nopan inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[10px] transition-colors ${
+            className={`nodrag nopan -mr-1.5 -mt-1.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border text-[10px] transition-colors lg:m-0 lg:h-6 lg:w-6 lg:rounded-md ${
               expansionStatus === 'expanded'
                 ? 'cursor-default border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#7DD3FC]'
                 : expansionStatus === 'loading'
@@ -171,4 +174,4 @@ export function TopicGraphNode({ data }: NodeProps<Node<TopicNodeData>>) {
       </p>
     </div>
   );
-}
+});

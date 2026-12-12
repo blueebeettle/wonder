@@ -20,6 +20,7 @@ import type { WikidataPanelState } from '../../types/explore.ts';
 import type { SpoilerPolicy } from '../../types/knowledge.ts';
 import { buildConnectedEntries } from './graphFilters.ts';
 import { describeIncompleteness } from './knowledgeFreshness.ts';
+import { getRelationshipEvidence } from './relationshipGrouping.ts';
 import { selectSpoilerSafeSummary } from './spoilerPolicy.ts';
 
 export const HIDDEN_TOPIC_TITLE = 'Spoiler hidden topic';
@@ -34,6 +35,8 @@ export interface JourneyRelation {
   direction: 'outgoing' | 'incoming';
   /** How many original claims stand behind this relationship (grouped claims keep all of them). */
   evidenceCount: number;
+  /** Original claims backing this relationship; empty while spoiler-hidden so nothing can leak. */
+  claims: GraphRelationshipEdge[];
   hidden: boolean;
 }
 
@@ -122,6 +125,7 @@ export function buildJourneyConnections(params: {
       label: relationHidden ? HIDDEN_RELATIONSHIP_LABEL : relation,
       direction: edge?.source === topicId ? 'outgoing' : 'incoming',
       evidenceCount: edge?.groupedEdges?.length ?? 1,
+      claims: relationHidden || !edge ? [] : getRelationshipEvidence(edge),
       hidden: relationHidden,
     });
     if (!topicHidden && relationHidden) card.revealIds.push(edgeId);

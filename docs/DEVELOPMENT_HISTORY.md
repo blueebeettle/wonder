@@ -1,7 +1,22 @@
 # Wonder — Development History
 
-This log summarizes every completed stage up to **Independent Audit Batch 2**.
-*Note: Historical browser/test results are marked as recorded at the time of each stage; Audit Batch 2 results reflect the most recent execution before this handover.*
+This log summarizes every completed stage through **Stage 3F.3**.
+*Note: Historical browser/test results are marked as recorded at the time of each stage.*
+
+## Stage 3F.1 & 3F.2 — Mobile Navigation and Journey View *(Committed as `3cf52c1`)*
+- **Objective**: Make Wonder usable on phones/tablets with a mobile bottom nav, collapsible filters, and a topic-first Journey View sharing the same `ExploreWorkspace` state.
+- **Implemented**: `MobileBottomNav.tsx`, `navItems.ts`, `ExplorationViewSwitch.tsx`, `JourneyView.tsx`, `useExplorationView.ts`, `explorationView.ts`, `journeyTrail.ts`, `journeyModel.ts`, `topicPresentation.ts`, `SourceAttribution.tsx`, `TopicDetailParts.tsx`, `modeBadge.ts`, safe-area/100dvh shell in `AppLayout.tsx`, and `inert` parked-graph accessibility.
+- **Tests**: Added `tests/explorationViewState.test.ts` and `tests/journeyView.test.ts` (333/333 passing).
+
+## Stage 3G.1 & 3G.2 — Exploration Continuity and Performance Recovery *(Implemented, uncommitted)*
+- **Context**: Physical-device QA on Android via Cloudflare Quick Tunnel failed acceptance (reporting lag, trail resets across tabs, crowded mobile UI, small nodes, large toolbar, redundant mobile nav). Stage 3G.1–3G.2 addresses continuity and performance only (visual redesign deferred).
+- **Implemented**: `ExplorationSessionContext.tsx` & `useExplorationSession.ts` (ref-backed in-app session continuity across `Explore ↔ Home/Trails/Saved/Challenges/Profile` without keeping React Flow mounted on other routes; generation guards against stale async contamination; ELK/fitView skip on restore); `React.memo` on `TopicGraphNode.tsx` & `TopicGraphEdge.tsx`, rounded obstacle key memoization in `TopicGraphEdge.tsx`, parked-graph `setNodes`/`setEdges` skip in `KnowledgeGraphCanvas.tsx`, and lighter node shadows/transitions.
+- **Tests**: Added `tests/explorationContinuity.test.ts` (343/343 passing; `tsc -b`, `oxlint` 0 warnings/0 errors, `vite build` clean; browser-verified route continuity and dev-vs-prod timings on `:4173` at `375×812`).
+
+## Stage 3F.3 & 3F.4 — Touch-Friendly Graph & Final Mobile Stabilization *(Implemented, uncommitted)*
+- **Objective**: Complete the mobile experience milestone with touch-friendly graph controls, collapsible mobile bottom sheet, Focus Mode, Full-Screen Graph, Journey evidence inspection, and tablet/narrow-mobile stabilization.
+- **Implemented**: `graphFocus.ts`, `RelationshipEvidence.tsx`, mobile bottom-sheet adaptation in `TopicInfoPanel.tsx` (`max-h-[min(75dvh,100%)]`, `md:w-80` tablet drawer), camera/focus/fullscreen/touch controls, `reserveRightDrawer` toolbar wrapping for `768–1023 px`, top-left off-screen branch pill, drag/pan click-suppression in `KnowledgeGraphCanvas.tsx`, `44×44` touch targets on `< 1024 px` (`TopicGraphNode.tsx`, `TopicGraphEdge.tsx`, `ExplorationViewSwitch.tsx`, `ExplorePage.tsx`), single keyboard focus stop per edge (`edgesFocusable={false}` / `focusable: false`), parked-graph `fitView` guard, and spoiler-safe inline evidence inspection in `JourneyView.tsx` & `journeyModel.ts`.
+- **Tests**: Added `tests/touchGraphAndFocus.test.ts` (341/341 passing; `tsc -b`, `oxlint`, `vite build` clean; browser QA across 1366×900, 768×1024, 375×812, 320×640 with 0 console errors).
 
 ---
 

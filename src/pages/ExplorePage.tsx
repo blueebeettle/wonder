@@ -15,6 +15,12 @@ import {
   X,
 } from 'lucide-react';
 import { ExplorationViewSwitch } from '../components/ExplorationViewSwitch';
+import {
+  useExplorationSession,
+  type ExplorationSession,
+  type ExplorationWorkspaceSnapshot,
+  type GraphViewportSnapshot,
+} from '../hooks/useExplorationSession';
 import { JourneyView } from '../components/journey/JourneyView';
 import { KnowledgeGraphCanvas } from '../components/graph/KnowledgeGraphCanvas';
 import {
@@ -86,13 +92,14 @@ import {
   returnToRoot,
   visitTopic,
 } from '../utils/journeyTrail';
+import { computeFocusGraph } from '../utils/graphFocus';
 
 /**
- * Touch-friendly sizing for the shared filter / topic controls: at least 44px tall on narrow screens, compact on
- * desktop (where the controls keep their original size).
+ * Touch-friendly sizing for the shared filter / topic controls: at least 44px tall on mobile and tablet,
+ * compact on desktop (1024px+) where controls keep their original density.
  */
 const TOUCH_CONTROL =
-  'inline-flex min-h-11 items-center justify-center md:min-h-0';
+  'inline-flex min-h-11 items-center justify-center lg:min-h-0';
 
 interface ExploreWorkspaceProps {
   headerTitle: string;
@@ -111,8 +118,11 @@ interface ExploreWorkspaceProps {
   onRetry: () => void;
   panelOpen: boolean;
   onTogglePanel: () => void;
+  onOpenPanel: () => void;
   onClosePanel: () => void;
   onSelectCuratedTopic: (topicId: string) => void;
+  initialSnapshot?: ExplorationWorkspaceSnapshot | null;
+  onPersistWorkspace?: (snapshot: ExplorationWorkspaceSnapshot) => void;
 }
 
 const PARTIAL_EXPANSION_MESSAGE =
@@ -155,44 +165,56 @@ function ExploreWorkspace({
   onRetry,
   panelOpen,
   onTogglePanel,
+  onOpenPanel,
   onClosePanel,
   onSelectCuratedTopic,
+  initialSnapshot = null,
+  onPersistWorkspace,
 }: ExploreWorkspaceProps) {
   const [conceptNodes, setConceptNodes] = useState<GraphConceptNode[]>(
-    dataset.initialNodes
+    () => initialSnapshot?.conceptNodes ?? dataset.initialNodes
   );
   const [relationshipEdges, setRelationshipEdges] = useState<
     GraphRelationshipEdge[]
-  >(dataset.initialEdges);
+  >(() => initialSnapshot?.relationshipEdges ?? dataset.initialEdges);
   const [selectedNodeId, setSelectedNodeId] = useState<string>(
-    dataset.rootTopicId
+    () => initialSnapshot?.selectedNodeId ?? dataset.rootTopicId
   );
-  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [expandedNodeIds, setExpandedNodeIds] = useState<string[]>([]);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(
+    () => initialSnapshot?.selectedEdgeId ?? null
+  );
+  const [expandedNodeIds, setExpandedNodeIds] = useState<string[]>(
+    () => initialSnapshot?.expandedNodeIds ?? []
+  );
   const [lastExpandedNodeId, setLastExpandedNodeId] = useState<string | null>(
-    null
+    () => initialSnapshot?.lastExpandedNodeId ?? null
   );
   const [nodeExpansionStatusMap, setNodeExpansionStatusMap] = useState<
     Record<string, NodeExpansionStatus>
-  >({});
+  >(() => initialSnapshot?.nodeExpansionStatusMap ?? {});
   const [expansionErrors, setExpansionErrors] = useState<
     Record<string, string>
-  >({});
+  >(() => initialSnapshot?.expansionErrors ?? {});
   /** Per node: its connections were expanded from a partial Wikidata result, so some may be missing. */
   const [expansionNotes, setExpansionNotes] = useState<
     Record<string, string>
-  >({});
-  const [perspective, setPerspective] = useState<ExplorationPerspective>('all');
-  const [categoryFilter, setCategoryFilter] =
-    useState<GraphCategoryFilter>('all');
+  >(() => initialSnapshot?.expansionNotes ?? {});
+  const [perspective, setPerspective] = useState<ExplorationPerspective>(
+    () => initialSnapshot?.perspective ?? 'all'
+  );
+  const [categoryFilter, setCategoryFilter] = useState<GraphCategoryFilter>(
+    () => initialSnapshot?.categoryFilter ?? 'all'
+  );
   const [spoilerPolicy, setSpoilerPolicy] = useLocalStorage<SpoilerPolicy>(
     'rh.spoilerPolicy',
     DEFAULT_SPOILER_POLICY
   );
   const [revealedSpoilerIds, setRevealedSpoilerIds] = useState<Set<string>>(
-    () => new Set()
+    () => new Set(initialSnapshot?.revealedSpoilerIds ?? [])
   );
-  const [spoilerDismissed, setSpoilerDismissed] = useState(false);
+  const [spoilerDismissed, setSpoilerDismissed] = useState(
+    () => initialSnapshot?.spoilerDismissed ?? false
+  );
 
   // Journey / Graph: only a presentation choice. Both views read the state below, which this component owns, so
   // switching never resets, re-fetches or cancels anything.
@@ -203,19 +225,52 @@ function ExploreWorkspace({
   if (view === 'graph' && !graphMounted) setGraphMounted(true);
   const renderGraph = graphMounted || view === 'graph';
   const [filtersOpen, setFiltersOpen] = useState(false);
-  /** The path of topics walked so far (root first). Shared: graph selections extend it too. */
-  const [trail, setTrail] = useState<string[]>(() =>
-    createTrail(dataset.rootTopicId)
+  const [focusMode, setFocusMode] = useState(
+    () => initialSnapshot?.focusMode ?? false
   );
-  const journeyScrollPositionsRef = useRef<Map<string, number>>(new Map());
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [mobileSheetExpanded, setMobileSheetExpanded] = useState(
+    () => initialSnapshot?.mobileSheetExpanded ?? false
+  );
+  /** The path of topics walked so far (root first). Shared: graph selections extend it too. */
+  const [trail, setTrail] = useState<string[]>(
+    () => initialSnapshot?.trail ?? createTrail(dataset.rootTopicId)
+  );
+  const journeyScrollPositionsRef = useRef<Map<string, number>>(
+    new Map(initialSnapshot?.journeyScrollEntries ?? [])
+  );
 
   const [lazyNodeDetails, setLazyNodeDetails] =
     useState<LazyNodeDetailsState | null>(null);
   const lazyDetailsCacheRef = useRef<Map<string, LazyNodeDetailsState>>(
-    new Map()
+    new Map(initialSnapshot?.lazyDetailsCacheEntries ?? [])
   );
-  const panelScrollPositionsRef = useRef<Map<string, number>>(new Map());
-  const activeSelectionRef = useRef<string>(dataset.rootTopicId);
+  const panelScrollPositionsRef = useRef<Map<string, number>>(
+    new Map(initialSnapshot?.panelScrollEntries ?? [])
+  );
+  const initialNodePositions = useMemo(
+    () =>
+      initialSnapshot && initialSnapshot.nodePositionsEntries.length > 0
+        ? new Map(initialSnapshot.nodePositionsEntries)
+        : undefined,
+    // Only read on mount for this workspace instance
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+  const initialViewport = useMemo(
+    () => initialSnapshot?.cameraViewport ?? null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+  const nodePositionsRef = useRef<Map<string, { x: number; y: number }>>(
+    new Map(initialSnapshot?.nodePositionsEntries ?? [])
+  );
+  const cameraViewportRef = useRef<GraphViewportSnapshot | null>(
+    initialSnapshot?.cameraViewport ?? null
+  );
+  const activeSelectionRef = useRef<string>(
+    initialSnapshot?.selectedNodeId ?? dataset.rootTopicId
+  );
   const workspaceGenerationRef = useRef(0);
   const inFlightExpansionsRef = useRef<Set<string>>(new Set());
   const lazyAbortRef = useRef<AbortController | null>(null);
@@ -227,15 +282,79 @@ function ExploreWorkspace({
     edgesRef.current = relationshipEdges;
   }, [conceptNodes, relationshipEdges]);
 
+  const buildWorkspaceSnapshot = useCallback(
+    (): ExplorationWorkspaceSnapshot => ({
+      conceptNodes: nodesRef.current,
+      relationshipEdges: edgesRef.current,
+      selectedNodeId,
+      selectedEdgeId,
+      expandedNodeIds,
+      lastExpandedNodeId,
+      nodeExpansionStatusMap,
+      expansionErrors,
+      expansionNotes,
+      perspective,
+      categoryFilter,
+      revealedSpoilerIds: [...revealedSpoilerIds],
+      spoilerDismissed,
+      focusMode,
+      mobileSheetExpanded,
+      trail,
+      lazyDetailsCacheEntries: [...lazyDetailsCacheRef.current.entries()],
+      panelScrollEntries: [...panelScrollPositionsRef.current.entries()],
+      journeyScrollEntries: [...journeyScrollPositionsRef.current.entries()],
+      nodePositionsEntries: [...nodePositionsRef.current.entries()],
+      cameraViewport: cameraViewportRef.current,
+    }),
+    [
+      selectedNodeId,
+      selectedEdgeId,
+      expandedNodeIds,
+      lastExpandedNodeId,
+      nodeExpansionStatusMap,
+      expansionErrors,
+      expansionNotes,
+      perspective,
+      categoryFilter,
+      revealedSpoilerIds,
+      spoilerDismissed,
+      focusMode,
+      mobileSheetExpanded,
+      trail,
+    ]
+  );
+
+  const buildSnapshotRef = useRef(buildWorkspaceSnapshot);
+  useEffect(() => {
+    buildSnapshotRef.current = buildWorkspaceSnapshot;
+  }, [buildWorkspaceSnapshot]);
+
+  useEffect(() => {
+    onPersistWorkspace?.(buildWorkspaceSnapshot());
+  }, [buildWorkspaceSnapshot, conceptNodes, relationshipEdges, onPersistWorkspace]);
+
+  const handlePersistGraphState = useCallback(
+    (state: {
+      positions: Map<string, { x: number; y: number }>;
+      viewport: GraphViewportSnapshot | null;
+    }) => {
+      nodePositionsRef.current = state.positions;
+      cameraViewportRef.current = state.viewport;
+      onPersistWorkspace?.(buildSnapshotRef.current());
+    },
+    [onPersistWorkspace]
+  );
+
   useEffect(() => {
     const abortRef = lazyAbortRef;
     const inFlightRef = inFlightExpansionsRef;
     return () => {
+      onPersistWorkspace?.(buildSnapshotRef.current());
       workspaceGenerationRef.current += 1;
       abortRef.current?.abort();
       inFlightRef.current.clear();
     };
-  }, []);
+  }, [onPersistWorkspace]);
 
   // Merge incoming asynchronous root enrichment without resetting user state
   useEffect(() => {
@@ -411,9 +530,33 @@ function ExploreWorkspace({
     (nodeId: string) => {
       selectTopicInPlace(nodeId);
       // The canvas reports an empty id when the background is clicked (a deselect, not a visit).
-      if (nodeId) setTrail((prev) => visitTopic(prev, nodeId));
+      if (nodeId) {
+        setTrail((prev) => visitTopic(prev, nodeId));
+        if (
+          view === 'graph' &&
+          typeof window !== 'undefined' &&
+          window.innerWidth < 1024
+        ) {
+          onOpenPanel();
+        }
+      }
     },
-    [selectTopicInPlace]
+    [selectTopicInPlace, view, onOpenPanel]
+  );
+
+  const handleSelectEdge = useCallback(
+    (edgeId: string | null) => {
+      setSelectedEdgeId(edgeId);
+      if (
+        edgeId &&
+        typeof window !== 'undefined' &&
+        window.innerWidth < 1024
+      ) {
+        onOpenPanel();
+        setMobileSheetExpanded(true);
+      }
+    },
+    [onOpenPanel]
   );
 
   const handleExpandNode = useCallback(
@@ -653,9 +796,25 @@ function ExploreWorkspace({
     () => new Set(visibleNodes.map((n) => n.id)),
     [visibleNodes]
   );
-  const visibleEdgeIds = useMemo(
-    () => new Set(visibleEdges.map((e) => e.id)),
-    [visibleEdges]
+
+  const focusGraph = useMemo(
+    () =>
+      computeFocusGraph({
+        focusMode,
+        selectedNodeId,
+        selectedEdgeId,
+        rootTopicId: dataset.rootTopicId,
+        visibleNodes,
+        visibleEdges,
+      }),
+    [
+      focusMode,
+      selectedNodeId,
+      selectedEdgeId,
+      dataset.rootTopicId,
+      visibleNodes,
+      visibleEdges,
+    ]
   );
 
   const availableCategories = useMemo(
@@ -824,6 +983,21 @@ function ExploreWorkspace({
   }, []);
 
   const isJourney = view === 'journey';
+  const focusTargetLabel = useMemo(() => {
+    if (!focusGraph.active || !focusGraph.targetNodeId) return undefined;
+    if (hiddenSpoilerNodeIds.has(focusGraph.targetNodeId)) {
+      return HIDDEN_TOPIC_TITLE;
+    }
+    return visibleNodes.find((n) => n.id === focusGraph.targetNodeId)?.title;
+  }, [focusGraph, hiddenSpoilerNodeIds, visibleNodes]);
+
+  const handleViewChange = useCallback(
+    (nextView: 'graph' | 'journey') => {
+      if (nextView === 'journey') setIsFullscreen(false);
+      setView(nextView);
+    },
+    [setView]
+  );
   const hasFilterControls = showPerspectiveSelector || availableCategories.length > 2;
   const hasCategoryBar = Boolean(universeName) || availableCategories.length > 2;
 
@@ -1135,7 +1309,7 @@ function ExploreWorkspace({
           {/* On narrow screens Home lives in the bottom navigation. */}
           <Link
             to="/"
-            className="hidden items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1A1E26] px-2.5 py-1.5 text-xs font-medium text-[#9CA3AF] transition-colors hover:text-[#F2EFE9] md:inline-flex"
+            className="hidden min-h-11 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1A1E26] px-3 py-1.5 text-xs font-medium text-[#9CA3AF] transition-colors hover:text-[#F2EFE9] md:inline-flex lg:min-h-0 lg:px-2.5"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Home
@@ -1171,14 +1345,14 @@ function ExploreWorkspace({
             )}
           </span>
 
-          <ExplorationViewSwitch view={view} onChange={setView} />
+          <ExplorationViewSwitch view={view} onChange={handleViewChange} />
 
           {!isJourney && (
             <button
               type="button"
               onClick={onTogglePanel}
               aria-label={panelOpen ? 'Hide topic panel' : 'Show topic panel'}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1A1E26] px-3 py-1.5 text-xs font-medium text-[#F2EFE9] transition-colors hover:bg-[#212631] md:min-h-0"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1A1E26] px-3 py-1.5 text-xs font-medium text-[#F2EFE9] transition-colors hover:bg-[#212631] lg:min-h-0"
             >
               {panelOpen ? (
                 <>
@@ -1199,7 +1373,14 @@ function ExploreWorkspace({
       {!isJourney && workspaceBars}
 
       {/* Main workspace: the graph and the Journey are two presentations of the same state above. */}
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div
+        data-fullscreen={isFullscreen && !isJourney ? 'true' : undefined}
+        className={
+          isFullscreen && !isJourney
+            ? 'fixed inset-0 z-40 flex overflow-hidden bg-[#0F1115] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]'
+            : 'relative flex min-h-0 flex-1 overflow-hidden'
+        }
+      >
         {renderGraph && (
           <div
             data-view-surface="graph"
@@ -1224,16 +1405,27 @@ function ExploreWorkspace({
               expandedNodeIds={expandedNodeIds}
               lastExpandedNodeId={lastExpandedNodeId}
               nodeExpansionStatusMap={nodeExpansionStatusMap}
-              visibleNodeIds={visibleNodeIds}
-              visibleEdgeIds={visibleEdgeIds}
+              visibleNodeIds={focusGraph.focusedNodeIds}
+              visibleEdgeIds={focusGraph.focusedEdgeIds}
               hiddenSpoilerNodeIds={hiddenSpoilerNodeIds}
               hiddenSpoilerEdgeIds={hiddenSpoilerEdgeIds}
               allowDynamicExpansion={allowDynamicExpansion}
               showSpoilerStatus={showPerspectiveSelector}
+              isParked={isJourney}
+              reserveRightDrawer={panelOpen}
+              focusMode={focusGraph.active}
+              focusTargetLabel={focusTargetLabel}
+              isFullscreen={isFullscreen && !isJourney}
               onSelectNode={handleSelectNode}
-              onSelectEdge={setSelectedEdgeId}
+              onSelectEdge={handleSelectEdge}
               onExpandNode={handleExpandNode}
               onResetGraph={handleResetGraph}
+              onReturnToRoot={() => handleSelectNode(dataset.rootTopicId)}
+              onToggleFocusMode={() => setFocusMode((prev) => !prev)}
+              onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
+              initialNodePositions={initialNodePositions}
+              initialViewport={initialViewport}
+              onPersistGraphState={handlePersistGraphState}
             />
           </div>
         )}
@@ -1297,7 +1489,7 @@ function ExploreWorkspace({
             graphLimitReached={graphLimitReached}
             onExpandNode={handleExpandNode}
             onSelectNode={handleSelectNode}
-            onSelectEdge={setSelectedEdgeId}
+            onSelectEdge={handleSelectEdge}
             onRetryLazyNodeDetails={(id) => void loadLazyDetailsForNode(id, true)}
             isNodeSpoilerHidden={hiddenSpoilerNodeIds.has(selectedNode.id)}
             isEdgeSpoilerHidden={
@@ -1310,6 +1502,11 @@ function ExploreWorkspace({
             isFictionalContext={showPerspectiveSelector}
             onClose={onClosePanel}
             scrollPositionsRef={panelScrollPositionsRef}
+            isMobileSheetExpanded={mobileSheetExpanded}
+            onToggleMobileSheet={() =>
+              setMobileSheetExpanded((prev) => !prev)
+            }
+            isFullscreen={isFullscreen && !isJourney}
           />
         )}
       </div>
@@ -1319,24 +1516,62 @@ function ExploreWorkspace({
 
 export function ExplorePage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const topicParam = searchParams.get('topic');
-  const queryParam = searchParams.get('q');
-  const modeParam = searchParams.get('mode') as DiscoveryMode | null;
+  const sessionCtx = useExplorationSession();
+
+  const rawTopicParam = searchParams.get('topic');
+  const rawQueryParam = searchParams.get('q');
+  const rawModeParam = searchParams.get('mode') as DiscoveryMode | null;
+  const hasExplicitUrlTarget = Boolean(
+    rawTopicParam || rawQueryParam || rawModeParam
+  );
+
+  // Resume an active in-app exploration only when navigating back to bare `/explore`.
+  const [resumedSession] = useState<ExplorationSession | null>(() =>
+    !hasExplicitUrlTarget ? (sessionCtx?.getActiveSession() ?? null) : null
+  );
+
+  const effectiveSearchParams = useMemo(() => {
+    if (!hasExplicitUrlTarget && resumedSession?.search) {
+      return new URLSearchParams(resumedSession.search);
+    }
+    return searchParams;
+  }, [hasExplicitUrlTarget, resumedSession, searchParams]);
+
+  useEffect(() => {
+    if (!hasExplicitUrlTarget && resumedSession?.search) {
+      setSearchParams(resumedSession.search, { replace: true });
+    }
+  }, [hasExplicitUrlTarget, resumedSession, setSearchParams]);
+
+  const topicParam = effectiveSearchParams.get('topic');
+  const queryParam = effectiveSearchParams.get('q');
+  const modeParam = effectiveSearchParams.get('mode') as DiscoveryMode | null;
 
   const [panelOpen, setPanelOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+    resumedSession
+      ? resumedSession.panelOpen
+      : typeof window !== 'undefined'
+        ? window.innerWidth >= 1024
+        : true
   );
 
   const [retrievedTopicState, setRetrievedTopicState] = useState<{
     key: string;
     topic: KnowledgeTopic;
-  } | null>(null);
+  } | null>(() => resumedSession?.retrievedTopicState ?? null);
   const [fetchState, setFetchState] = useState<{
     completedKey: string | null;
     error: string | null;
     /** Structured reason (no-match vs temporary failure …) so the recovery screen can respond correctly. */
     failure: TopicLookupFailure | null;
-  }>({ completedKey: null, error: null, failure: null });
+  }>(
+    () =>
+      resumedSession?.fetchState ?? {
+        completedKey: null,
+        error: null,
+        failure: null,
+      }
+  );
   const [lookupSpoilerPolicy] = useLocalStorage<SpoilerPolicy>(
     'rh.spoilerPolicy',
     DEFAULT_SPOILER_POLICY
@@ -1347,12 +1582,21 @@ export function ExplorePage() {
     completedKey: string | null;
     data: WikidataEnrichmentResult | null;
     error: string | null;
-  }>({ completedKey: null, data: null, error: null });
+  }>(
+    () =>
+      resumedSession?.wikidataResultState ?? {
+        completedKey: null,
+        data: null,
+        error: null,
+      }
+  );
 
   const [loreBundleState, setLoreBundleState] = useState<{
     key: string | null;
     bundle: LoreResolvedBundle | null;
-  }>({ key: null, bundle: null });
+  }>(() => resumedSession?.loreBundleState ?? { key: null, bundle: null });
+
+  const sessionGenerationMapRef = useRef<Map<string, number>>(new Map());
 
   const activeMode: DiscoveryMode | null =
     modeParam === 'real-world' || modeParam === 'fictional' ? modeParam : null;
@@ -1415,6 +1659,7 @@ export function ExplorePage() {
   // Unified Wikipedia lookup for live search, wiki: IDs, and curated topics
   useEffect(() => {
     if (!remoteRequestKey) return;
+    if (fetchState.completedKey === remoteRequestKey) return;
 
     const controller = new AbortController();
 
@@ -1509,6 +1754,7 @@ export function ExplorePage() {
     curatedResolution.topic.title,
     topicParam,
     queryParam,
+    fetchState.completedKey,
   ]);
 
   const retrievedTopic =
@@ -1526,6 +1772,7 @@ export function ExplorePage() {
 
   useEffect(() => {
     if (!loreLookupKey) return;
+    if (loreBundleState.key === loreLookupKey) return;
     let cancelled = false;
 
     localLoreProvider
@@ -1544,7 +1791,7 @@ export function ExplorePage() {
     return () => {
       cancelled = true;
     };
-  }, [loreLookupKey]);
+  }, [loreLookupKey, loreBundleState.key]);
 
   const activeLoreBundle =
     loreLookupKey && loreBundleState.key === loreLookupKey
@@ -1563,6 +1810,7 @@ export function ExplorePage() {
 
   useEffect(() => {
     if (!activeWikidataId || !wikidataRequestKey) return;
+    if (wikidataResultState.completedKey === wikidataRequestKey) return;
 
     const controller = new AbortController();
 
@@ -1596,7 +1844,7 @@ export function ExplorePage() {
     return () => {
       controller.abort();
     };
-  }, [activeWikidataId, wikidataRequestKey]);
+  }, [activeWikidataId, wikidataRequestKey, wikidataResultState.completedKey]);
 
   const wikidataState: WikidataPanelState = useMemo(() => {
     if (!usingRetrievedTopic && !activeLoreBundle && !isCuratedEntry) {
@@ -1668,6 +1916,68 @@ export function ExplorePage() {
         mode: activeMode,
       }),
     [queryParam, activeMode]
+  );
+
+  const workspaceKey = isCuratedEntry
+    ? `curated:${curatedResolution.topic.id}`
+    : `${topicParam ?? ''}:${queryParam ?? ''}:${modeParam ?? ''}`;
+
+  const currentSearch = effectiveSearchParams.toString();
+
+  useEffect(() => {
+    if (!sessionCtx) return;
+    let gen = sessionGenerationMapRef.current.get(workspaceKey);
+    if (gen === undefined) {
+      gen =
+        resumedSession && resumedSession.sessionKey === workspaceKey
+          ? resumedSession.generation
+          : sessionCtx.nextGeneration();
+      sessionGenerationMapRef.current.set(workspaceKey, gen);
+    }
+    const existing = sessionCtx.getActiveSession();
+    const preservedWorkspace =
+      existing && existing.sessionKey === workspaceKey
+        ? existing.workspace
+        : resumedSession && resumedSession.sessionKey === workspaceKey
+          ? resumedSession.workspace
+          : null;
+    sessionCtx.saveSession({
+      generation: gen,
+      sessionKey: workspaceKey,
+      search: currentSearch,
+      panelOpen,
+      retrievedTopicState,
+      fetchState,
+      wikidataResultState,
+      loreBundleState,
+      workspace: preservedWorkspace,
+    });
+  }, [
+    sessionCtx,
+    workspaceKey,
+    currentSearch,
+    panelOpen,
+    retrievedTopicState,
+    fetchState,
+    wikidataResultState,
+    loreBundleState,
+    resumedSession,
+  ]);
+
+  const handlePersistWorkspace = useCallback(
+    (snapshot: ExplorationWorkspaceSnapshot) => {
+      if (!sessionCtx) return;
+      let gen = sessionGenerationMapRef.current.get(workspaceKey);
+      if (gen === undefined) {
+        gen =
+          resumedSession && resumedSession.sessionKey === workspaceKey
+            ? resumedSession.generation
+            : sessionCtx.nextGeneration();
+        sessionGenerationMapRef.current.set(workspaceKey, gen);
+      }
+      sessionCtx.updateWorkspaceSnapshot(workspaceKey, gen, snapshot);
+    },
+    [sessionCtx, workspaceKey, resumedSession]
   );
 
   const handleSelectCuratedTopic = (topicId: string) => {
@@ -1847,9 +2157,10 @@ export function ExplorePage() {
         ? activeLoreBundle.entity.category
         : undefined;
 
-  const workspaceKey = isCuratedEntry
-    ? `curated:${curatedResolution.topic.id}`
-    : `${topicParam ?? ''}:${queryParam ?? ''}:${modeParam ?? ''}`;
+  const initialWorkspaceSnapshot =
+    resumedSession && resumedSession.sessionKey === workspaceKey
+      ? resumedSession.workspace
+      : null;
 
   return (
     <ExploreWorkspace
@@ -1875,8 +2186,11 @@ export function ExplorePage() {
       onRetry={() => setRetryTick((t) => t + 1)}
       panelOpen={panelOpen}
       onTogglePanel={() => setPanelOpen((prev) => !prev)}
+      onOpenPanel={() => setPanelOpen(true)}
       onClosePanel={() => setPanelOpen(false)}
       onSelectCuratedTopic={handleSelectCuratedTopic}
+      initialSnapshot={initialWorkspaceSnapshot}
+      onPersistWorkspace={handlePersistWorkspace}
     />
   );
 }

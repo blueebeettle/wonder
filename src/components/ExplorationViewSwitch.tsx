@@ -45,7 +45,7 @@ export function ExplorationViewSwitch({
           aria-pressed={view === id}
           title={description}
           onClick={() => onChange(id)}
-          className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#8B7CF6] md:min-h-8 md:min-w-0 md:px-2.5 ${
+          className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#8B7CF6] lg:min-h-8 lg:min-w-0 lg:px-2.5 ${
             view === id
               ? 'bg-[#21242C] text-[#F0EFEA]'
               : 'text-[#999BA5] hover:text-[#F0EFEA]'

@@ -1,20 +1,27 @@
 # Pending Tasks & Known Limitations
 
-## Status: Stage 3F.1 + 3F.2 (mobile navigation and Journey View) — **implemented, uncommitted, awaiting owner review**
+## Status: Stage 3G.1 & 3G.2 (exploration continuity & performance recovery) — **implemented, uncommitted, awaiting owner review & physical-device re-test**
 
-Stage 3F.1–3F.2 are implemented and verified (333/333 tests, `tsc -b`, lint and build clean; real-browser checks at 1366, 768, 375 and 320 px — emulated viewports, not a physical device). **Nothing from Stage 3F is committed or pushed.** Stage 3E (persistent caching, 3E.1–3E.7, including the F1 spoiler fix) is committed as `d218b8a`, and `HEAD` equals `origin/main`. See [HANDOVER.md](HANDOVER.md) for the verification record and [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md) for the stage summary. Next: owner review → commit decision; then Stage 3F.3 per [ROADMAP.md](ROADMAP.md). Do not start a new stage unprompted.
+- **Failed physical-device acceptance (Stage 3F)**: Owner tested Wonder on a physical Android phone via Cloudflare Quick Tunnel and reported lag, exploration trail resets across tabs, crowded mobile UI, small nodes at default fitted zoom, oversized graph toolbar, and redundant mobile navigation controls. Physical-device acceptance did **not** pass.
+- **Stage 3G.1 & 3G.2 scope**: Resolved in-app exploration continuity across routes (`ExplorationSessionContext`, `useExplorationSession`) and measured/applied bounded performance optimizations (`React.memo` on `TopicGraphNode`/`TopicGraphEdge`, rounded obstacle keys in `TopicGraphEdge`, parked-graph `setNodes`/`setEdges` skip, lighter node shadows/transitions, and verified prod vs dev load difference). **343/343 tests, `tsc -b`, `oxlint` (0 warnings), and `vite build` clean; browser-verified on `:4173` at `375×812` with 0 console errors.**
+- **Deferred to visual redesign (Stage 3G.3)**: Mobile UI crowding, default fitted-zoom node sizing, toolbar footprint, and redundant mobile navigation controls were explicitly excluded from 3G.1–3G.2.
 
-### Stage 3F limitations (honest list)
-- **M1.** **Emulated, not physical.** Touch sizing, safe areas and the drawer were checked in a resized desktop browser pane. No physical touch device, no real notch / home-indicator (`env(safe-area-inset-*)` is 0 in emulation), no Safari/iOS, no screen reader.
-- **M2.** **Tablets use desktop density.** The mobile/desktop split is the existing 768 px breakpoint; from 768 px up the sidebar is static and controls are compact (25–29 px high). A 768 px-wide touch tablet therefore gets the desktop shell. Revisit in 3F.3.
-- **M3.** **Journey has no relationship-evidence inspector.** The graph panel lets you inspect an edge and its grouped claims; Journey shows the relationship labels and "N claims" but not the per-claim provenance.
+### Stage 3F / 3G limitations (honest list)
+- **M1.** **Emulated, not physical.** Touch sizing, safe areas, bottom sheet, Focus Mode, and Full-Screen Graph were checked in an emulated desktop browser pane (`webview_browser` exposes single-pointer `page.mouse` only, so **multi-touch pinch-zoom was not tested**). No physical touch device, no real notch / home-indicator (`env(safe-area-inset-*)` is 0 in emulation), no Safari/iOS, no screen reader.
+- **M2.** **768 px tablet drawer overlap resolved for toolbar.** `TopicInfoPanel` is `320 px` (`md:w-80`) on `768–1023 px`, and `KnowledgeGraphCanvas` wraps the toolbar to the left of it when open (`toolbar.right <= drawer.left` verified with sidebar both expanded and collapsed). The drawer still overlays the right `320 px` of the canvas itself unless hidden or in Full-Screen Graph.
+- **M3.** **320 px Filters + spoiler banner fold.** When both the mobile `Filters` disclosure and the Spoiler notice banner are expanded at `320×640`, they push the graph canvas/toolbar below the fold until `Filters` is collapsed. (The expanded bottom sheet itself stays unclipped via `max-h-[min(75dvh,100%)]`.)
 - **M4.** **The path is session-only.** The Journey path is not restored after a reload (the view *preference* is). No persistent trails or bookmarks (Stage 5). The trail keeps the root and the newest 30 steps.
-- **M5.** **Returning to Graph does not re-centre the camera** (deliberate, so positions and zoom are preserved). The selected node may therefore be off-screen after navigating in Journey; topics discovered meanwhile are announced by the existing "New branch added outside view" control.
-- **M6.** **The parked graph stays mounted.** Once Graph has been shown, its React Flow instance remains in the DOM (inert, `aria-hidden`, invisible) while Journey is active, which costs some memory on a large exploration. A mobile session that only uses Journey never mounts it.
-- **M7.** **A background click no longer clears the loaded details of the last selected topic.** `loadLazyDetailsForNode('')` is now a no-op, so a pane click cannot cancel or blank a valid in-flight detail request; the previously selected topic's details stay until another topic is chosen. (Previously a pane click cleared them.)
-- **M8.** **A pre-existing leak was fixed in passing**: the Graph's "Selected node … hidden by filter" bar named the selected topic even when it was spoiler-hidden; it now shows "Spoiler hidden topic".
-- **M9.** **Inline licence links inside the attribution sentence** remain smaller than 44 px (they sit in running text); the separate "Read article" / "View entity" links are 44 px high on mobile.
-- **M10.** **Tests cannot prove live state preservation.** There is no DOM in `node --test`. Journey's data model, redaction, trail and preference logic are unit-tested, Journey is render-tested, and one source-level structural guard pins the one-canvas / one-workspace / inert-when-parked design; that the real workspace keeps its state while the view switches was verified only by hand in a browser.
+- **M5.** **Returning to Graph does not re-centre the camera** (deliberate, so positions and zoom are preserved). The selected node may therefore be off-screen after navigating in Journey; topics discovered meanwhile are announced by the existing "New branch added outside view" control (and "Center on selected topic" is available in the toolbar).
+- **M6.** **The parked graph stays mounted.** Once Graph has been shown, its React Flow instance remains in the DOM (inert, `aria-hidden`, invisible) while Journey is active, which costs some memory on a large exploration. A mobile session that only uses Journey never mounts it. `fitView` and hover/zoom-band updates are skipped while parked.
+- **M7.** **A background click no longer clears the loaded details of the last selected topic.** `loadLazyDetailsForNode('')` is now a no-op, so a pane click cannot cancel or blank a valid in-flight detail request; the previously selected topic's details stay until another topic is chosen.
+- **M8.** **Inline licence links inside the attribution sentence** remain smaller than 44 px (they sit in running text); the separate "Read article" / "View entity" links are 44 px high on mobile.
+- **M9.** **Tests cannot prove live state preservation.** There is no DOM in `node --test`. Focus Mode, Journey evidence redaction, and bottom-sheet rendering are unit/SSR-tested; live camera/position preservation across view switches and Focus Mode was verified in the browser.
+
+### Physical-Device Testing Checklist (for owner QA)
+1. **iOS Safari & Android Chrome (375–430 px)**: Verify pinch-to-zoom, 1-finger pan, node drag without accidental selection, and single-tap node/edge selection opening the collapsed bottom sheet.
+2. **Bottom Sheet & Safe Areas**: Expand/collapse the bottom sheet, scroll `Connected in Graph` & `Structured Knowledge`, and check notch/home-indicator clearance in both normal and **Full-Screen Graph** modes.
+3. **Focus Mode & Journey Evidence**: Enter Focus Mode, expand a node, exit Focus Mode, switch to Journey, expand a multi-claim `Evidence` panel, and switch back to Graph.
+4. **Tablet (768–1024 px)**: Verify touch targets (`+`, toolbar, `Journey`/`Graph` switch, `Hide Panel`), panel toggle, and Full-Screen Graph usability.
 
 ### Caching limitations (Stage 3E, honest list)
 - **C1.** **No service worker and no fully offline application launch.** Saved *knowledge* survives failed Wikipedia/Wikidata requests, but the app's own HTML/JS must still be loadable. Image thumbnails are not cached by Wonder.
@@ -63,7 +70,7 @@ All six findings from the independent ChatGPT Cloud Browser review (`1363 × 936
 3. **`reviewed-safe` coverage is deliberately tiny.** Only `one-piece-manga`, `eiichiro-oda`, `grand-line`, `devil-fruits` (premise-level) and relationship `op-rel-12` are reviewed. Reviewing more is editorial work, not a code task. Greek Mythology is unaffected (mythology never hid `unknown`).
 4. **Live Wikipedia text is never treated as reviewed.** In Cautious, a reviewed node shows the reviewed summary instead and its live thumbnail is hidden; this is intentional but means those nodes look sparser.
 5. **Wikidata-derived people are unclassified.** `Eiichiro Oda` still displays category `Unknown` (the classifier has no verified signal for him). Perspective filtering handles this through the `P50`/`lore:created_by` relationship context rather than guessing.
-6. **Edge groups are focusable too.** Keyboard users reach each relationship twice (the React Flow edge group, then its label button). Both inspect the same relationship; consolidating them is future polish.
+6. **Edge focus consolidation (fixed in Stage 3F.3).** `edgesFocusable={false}` / `focusable: false` removes the duplicate React Flow edge-group tab stop so keyboard users reach each edge's label button once.
 7. **Offline / timeout screens were verified by simulated failure**, not by a real network outage (the in-page `fetch` was made to reject, then restored; Retry recovered). Rate-limit and 5xx classification are covered by unit tests only.
 8. **Not verified in a real touch browser.** Mobile (`375×812`) and tablet (`768×1024`) were checked with the built-in browser's emulation; touch inspection relies on labels being plain buttons (no hover dependence) and was not tested on a physical device.
 9. **Caching**: persistent IndexedDB caching is implemented (Stage 3E); see the caching limitations (C1–C10) at the top of this file.
@@ -82,5 +89,4 @@ All six findings from the independent ChatGPT Cloud Browser review (`1363 × 936
 ---
 
 ## Deferred Scope (do not implement without a new stage)
-- **Focus mode, touch-friendly graph controls, collapsible bottom sheets, full-screen graph** — Stage **3F.3**. (Mobile navigation and the Journey view were delivered in 3F.1–3F.2.)
 - Wonder Reader, bookmarks/trails, AI features, background refresh and a service worker — see [ROADMAP.md](ROADMAP.md).
