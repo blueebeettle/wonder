@@ -1,9 +1,9 @@
 # Pending Tasks & Known Limitations
 
-## Status: Stage 3G.5 (mobile graph experience redesign) — **implemented, uncommitted, awaiting owner review & physical-device acceptance**
+## Status: Stage 3G.7 (network clarity & visual organization) — **implemented, uncommitted, awaiting owner review & physical-device acceptance**
 
-- **Stage 3G.3–3G.4 committed as `35775cf`** (`HEAD` equals `origin/main`).
-- **Stage 3G.5 scope**: Readable initial mobile camera (`90%` centered on root/selected node via `graphCamera.ts`, `12.6 px` screen-space connected node titles vs `5.0 px` before), focus-first new mobile sessions with `View full network`, compact single-row mobile toolbar (`191.33 × 53.33 px`, `-70.8%` area) + `More graph controls` menu, `bottom-48` toolbar clearance above collapsed sheet (`34.33 px` gap), compact `157.67 px` collapsed sheet, short `presentRelationship().label` edge labels with `mid`-band compact hiding, and fixed `Reveal this relationship` to reveal hidden endpoints too. **353/353 tests, `tsc -b`, `oxlint` (0 warnings), and `vite build` clean; browser-verified across 5 viewports and 4 topics.**
+- **Stage 3G.5 committed as `d79d4b2`** (`HEAD` equals `origin/main`).
+- **Stage 3G.7 scope**: Restrained Full-Network visual hierarchy (`Start`/`Visited` badges, removed excessive unrelated-node dimming so dimming only applies during explicit edge inspection, `"Unknown"` category -> `"Topic"`, dashed exploration-path edges when `trail.length > 1`), deterministic contextual grouping & explicit `Organize network` layout (`groupedGraphLayout.ts`, non-entity `<GroupRegionsLayer />`), mobile Graph header root/count orientation, and compact `Locate new (N)` + `×` dismiss off-screen branch pill. **357/357 tests, `tsc -b`, `oxlint` (0 warnings), and `vite build` clean; browser-verified across 5 viewports and 5 topics (up to 24 nodes).**
 
 ### Stage 3F / 3G limitations (honest list)
 - **M1.** **Emulated, not physical.** Touch sizing, safe areas, bottom sheet, Focus Mode, and Full-Screen Graph were checked in an emulated desktop browser pane (`webview_browser` exposes single-pointer `page.mouse` only, so **multi-touch pinch-zoom was not tested**). No physical touch device, no real notch / home-indicator (`env(safe-area-inset-*)` is 0 in emulation), no Safari/iOS, no screen reader.

@@ -85,6 +85,7 @@ export const TopicGraphEdge = memo(function TopicGraphEdge({
   const isSelected = data?.isSelected ?? false;
   const isHighlighted = data?.isHighlighted ?? false;
   const isDimmed = data?.isDimmed ?? false;
+  const isOnExplorationPath = data?.isOnExplorationPath ?? false;
   const isSpoilerHidden = data?.isSpoilerHidden ?? false;
   const label = isSpoilerHidden ? 'Hidden relationship' : (data?.label ?? '');
   const parallelIndex = data?.parallelIndex ?? 0;
@@ -132,12 +133,14 @@ export const TopicGraphEdge = memo(function TopicGraphEdge({
   );
 
   const strokeColor = isSelected
-    ? 'rgba(139, 124, 246, 0.92)'
-    : isHighlighted
-      ? 'rgba(56, 189, 248, 0.78)'
-      : 'rgba(255, 255, 255, 0.22)';
+    ? 'rgba(139, 124, 246, 0.95)'
+    : isOnExplorationPath && !isSpoilerHidden
+      ? 'rgba(167, 139, 250, 0.78)'
+      : isHighlighted
+        ? 'rgba(56, 189, 248, 0.85)'
+        : 'rgba(255, 255, 255, 0.30)';
 
-  const opacity = isDimmed && !isSelected ? 0.45 : 1;
+  const opacity = isDimmed && !isSelected ? 0.5 : 1;
 
   const visibility = getEdgeLabelVisibility({
     band: zoomBand,
@@ -156,7 +159,15 @@ export const TopicGraphEdge = memo(function TopicGraphEdge({
         path={geometry.path}
         style={{
           stroke: strokeColor,
-          strokeWidth: isSelected ? 2.2 : isHighlighted ? 1.75 : 1.25,
+          strokeWidth: isSelected
+            ? 2.4
+            : isOnExplorationPath && !isSpoilerHidden
+              ? 2
+              : isHighlighted
+                ? 1.75
+                : 1.35,
+          strokeDasharray:
+            isOnExplorationPath && !isSpoilerHidden ? '6 4' : undefined,
           opacity,
           transition: 'stroke 180ms ease, opacity 180ms ease',
         }}

@@ -2,12 +2,12 @@
 
 ## 1. Repository & Git Status
 - **Branch**: `main`
-- **Latest commit**: `35775cf` (`feat: simplify mobile UX and humanize knowledge relationships (Stage 3G.3-3G.4)`). `HEAD` equals `origin/main`. Earlier commits: `d2f287b` (Stage 3F.3–3G.2), `3cf52c1` (Stage 3F.1–3F.2), `d218b8a` (Stage 3E + spoiler-safe Structured Knowledge).
-- **Working tree status**: **Uncommitted changes present** — Stage 3G.5 (mobile graph experience redesign) is implemented and verified, but **nothing from Stage 3G.5 has been committed or pushed**. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
-- **Stage 3G.5 — new files**: `src/utils/graphCamera.ts`, `tests/mobileGraphRedesign.test.ts`.
-- **Stage 3G.5 — modified files**: `src/components/graph/graphViewContext.ts`, `src/components/graph/KnowledgeGraphCanvas.tsx`, `src/components/graph/TopicGraphNode.tsx`, `src/components/graph/TopicGraphEdge.tsx`, `src/components/graph/TopicDetailParts.tsx`, `src/components/graph/TopicInfoPanel.tsx`, `src/pages/ExplorePage.tsx`, `src/utils/zoomLabelPolicy.ts`, `CLAUDE.md`, and `docs/*.md`.
+- **Latest commit**: `d79d4b2` (`feat: redesign mobile graph experience (Stage 3G.5)`). `HEAD` equals `origin/main`. Earlier commits: `35775cf` (Stage 3G.3–3G.4), `d2f287b` (Stage 3F.3–3G.2), `3cf52c1` (Stage 3F.1–3F.2).
+- **Working tree status**: **Uncommitted changes present** — Stage 3G.7 (network clarity and visual organization) is implemented and verified, but **nothing from Stage 3G.7 has been committed or pushed**. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
+- **Stage 3G.7 — new files**: `src/utils/groupedGraphLayout.ts`, `tests/networkClarity.test.ts`.
+- **Stage 3G.7 — modified files**: `src/services/knowledge/relationshipPresentation.ts`, `src/types/graph.ts`, `src/components/graph/TopicGraphNode.tsx`, `src/components/graph/TopicGraphEdge.tsx`, `src/components/graph/KnowledgeGraphCanvas.tsx`, `src/pages/ExplorePage.tsx`, `CLAUDE.md`, and `docs/*.md`.
 - **Untracked tooling directory**: `.claude/` (dev-server entry `launch.json` used only to run the browser verification pane). **Never commit it**; it is not part of the product.
-- **Latest completed stage**: **Stage 3G.5 — Mobile Graph Experience Redesign** (implemented, uncommitted, awaiting owner review & physical-device acceptance). Stage 3G.3–3G.4 is committed as `35775cf`.
+- **Latest completed stage**: **Stage 3G.7 — Network Clarity and Visual Organization** (implemented, uncommitted, awaiting owner review & physical-device acceptance). Stage 3G.5 is committed as `d79d4b2`.
 - **Immediate next task**: owner review → physical-device acceptance → commit decision (see [PENDING_TASKS.md](PENDING_TASKS.md)). Do not start a new stage unprompted.
 
 ---
@@ -29,7 +29,7 @@
 - **Dev server**: `npm run dev` (default `http://localhost:5173`)
 - **Build**: `npm run build` (`tsc -b && vite build`)
 - **Lint**: `npm run lint` (`oxlint`)
-- **All unit/component regression tests** (20 files, 353 tests):
+- **All unit/component regression tests** (21 files, 357 tests):
   ```powershell
   node --test tests/*.test.ts
   ```
@@ -38,7 +38,16 @@
 ---
 
 ## 4. Latest Recorded Verification Results
-### Stage 3G.5 — Mobile Graph Experience Redesign
+### Stage 3G.7 — Network Clarity & Visual Organization
+**Automated** (run after the final code edit): `node --test tests/*.test.ts` — **357 tests, 357 pass, 0 fail** (353 baseline + 4 in `tests/networkClarity.test.ts`). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
+
+**Real browser** (`http://localhost:4173` production preview, emulated viewports `320×640`, `375×812`, `390×844`, `768×1024`, `1366×900` — **not** a physical device):
+- **`375×812` (`Black Holes`)**: Mobile Graph header showed `Black Holes · 16 topics`; `Start` badge on `Black Holes`, `Visited` badge on `Event Horizon` after Journey visit, and all nodes at full contrast (`opacity-100`, no Full-Network dimming). `Organize network` rendered `3` `[data-graph-group-region]` regions (`Broader concepts`, `Related topics`, `Structure and components`). Dragged `Event Horizon` (`+40, +30 px`) kept exact position (`translate(278.857px, 346.143px)`) across selection, expansion (`16 → 19`), and `Explore → Home → Explore`.
+- **`390×844` (`Alan Turing`, expanded `9 → 24` nodes)**: `Locate new (2)` / `Locate new (3)` (`104.57×36 px`) + `Dismiss` (`36×36 px`) worked cleanly; `Organize network` rendered `6` group regions (`Broader concepts`, `Contributions and achievements`, `Education and background`, `Organizations`, `Important people`, `Structure and components`); `0` horizontal overflow.
+- **`320×640` (`One Piece`, `Cautious`)**: `Organize network` rendered `4` regions (`Creators and real-world connections`, `Locations`, `Powers and abilities`, `Protected topics`) with `12` hidden nodes & `12` hidden edges and `0` leaked titles/labels (`0` horizontal overflow; note: `· 16 topics` in the 320px top bar clipped as `· 16 topi` next to `Filters`).
+- **`768×1024` (`Ancient Egypt`) & `1366×900` (`Marie Curie`, expanded `9 → 21` nodes)**: Tablet toolbar `Organize network` (`44×44`), `4` regions on `Marie Curie`, Wikidata `Evidence & Provenance` inspection, and `0` horizontal overflow verified. Only benign Chromium `ResizeObserver loop` notice on mobile viewports.
+
+### Stage 3G.5 — Mobile Graph Experience Redesign (committed as `d79d4b2`)
 **Automated** (run after the final code edit): `node --test tests/*.test.ts` — **353 tests, 353 pass, 0 fail** (349 baseline + 4 in `tests/mobileGraphRedesign.test.ts`). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
 
 **Real browser** (`http://localhost:4173` production preview, emulated viewports `320×640`, `375×812`, `390×844`, `768×1024`, `1366×900` — **not** a physical device):

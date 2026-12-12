@@ -1321,6 +1321,20 @@ function ExploreWorkspace({
             </span>
           </div>
 
+          {!isJourney && (
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 md:hidden">
+              <span className="truncate text-xs font-medium text-[#F2EFE9]">
+                {hiddenSpoilerNodeIds.has(dataset.rootTopicId)
+                  ? HIDDEN_TOPIC_TITLE
+                  : (rootNode?.title ?? headerTitle)}
+              </span>
+              <span className="shrink-0 text-[11px] text-[#9CA3AF]">
+                · {conceptNodes.length}{' '}
+                {conceptNodes.length === 1 ? 'topic' : 'topics'}
+              </span>
+            </div>
+          )}
+
           {hasFilterControls && (
             <button
               type="button"
@@ -1433,6 +1447,9 @@ function ExploreWorkspace({
               focusMode={focusGraph.active}
               focusTargetLabel={focusTargetLabel}
               isFullscreen={isFullscreen && !isJourney}
+              trail={journeyTrail}
+              rootClassification={wikidataState.data?.classification}
+              isFictionalContext={showPerspectiveSelector}
               onSelectNode={handleSelectNode}
               onSelectEdge={handleSelectEdge}
               onExpandNode={handleExpandNode}

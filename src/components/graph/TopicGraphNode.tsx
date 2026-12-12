@@ -40,6 +40,7 @@ export const TopicGraphNode = memo(function TopicGraphNode({
     isDimmed,
     canExpand,
     isExpanded,
+    isVisited = false,
     expansionStatus = isExpanded ? 'expanded' : 'unexpanded',
     isNewlyAdded = false,
     isSpoilerHidden = false,
@@ -47,17 +48,21 @@ export const TopicGraphNode = memo(function TopicGraphNode({
     onExpand,
   } = data;
 
-  const displayCategory = isSpoilerHidden ? 'Hidden' : category;
+  const displayCategory = isSpoilerHidden
+    ? 'Hidden'
+    : category.toLowerCase() === 'unknown'
+      ? 'Topic'
+      : category;
   const displayTitle = isSpoilerHidden ? 'Spoiler hidden' : title;
 
   const baseBorder = isCentral
-    ? 'border-[#8B7CF6]/70 bg-[#181C26]'
-    : 'border-white/[0.11] bg-[#15181E]';
+    ? 'border-[#8B7CF6]/85 bg-[#181C26]'
+    : 'border-white/[0.14] bg-[#15181E]';
 
   const stateClasses = isSelected
-    ? 'border-[#8B7CF6] ring-2 ring-[#8B7CF6]/45 bg-[#1B202C]'
+    ? 'border-[#A78BFA] ring-2 ring-[#8B7CF6]/65 bg-[#1B202C]'
     : isHighlighted
-      ? 'border-[#38BDF8]/60 bg-[#191E28]'
+      ? 'border-[#38BDF8]/65 bg-[#191E28]'
       : baseBorder;
 
   const isClickableExpand =
@@ -65,9 +70,10 @@ export const TopicGraphNode = memo(function TopicGraphNode({
 
   return (
     <div
+      data-node-role={isCentral ? 'root' : isSelected ? 'selected' : isVisited ? 'visited' : 'topic'}
       className={`group relative rounded-2xl border px-4 py-3 shadow-md transition-colors duration-150 ${
         isCentral ? 'w-[228px] min-h-[86px]' : 'w-[200px] min-h-[76px]'
-      } ${stateClasses} ${isDimmed ? 'opacity-55' : 'opacity-100'} ${
+      } ${stateClasses} ${isDimmed ? 'opacity-65' : 'opacity-100'} ${
         isNewlyAdded ? 'motion-safe:animate-[fadeIn_220ms_ease-out]' : ''
       }`}
     >
@@ -92,9 +98,19 @@ export const TopicGraphNode = memo(function TopicGraphNode({
               isCentral ? 'bg-[#8B7CF6]' : getCategoryAccent(category, mode)
             }`}
           />
-          <span className="truncate text-[10px] font-medium uppercase tracking-wider text-[#999BA5]">
+          <span className="truncate text-[10px] font-medium uppercase tracking-wider text-[#A1A6B3]">
             {displayCategory}
           </span>
+          {isCentral && !isSpoilerHidden && (
+            <span className="shrink-0 rounded-full bg-[#8B7CF6]/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#C4B5FD]">
+              Start
+            </span>
+          )}
+          {!isCentral && isVisited && !isSpoilerHidden && (
+            <span className="shrink-0 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-1.5 py-0.5 text-[9px] font-medium text-[#7DD3FC]">
+              Visited
+            </span>
+          )}
           {isReviewedSafe && !isSpoilerHidden && (
             <span
               title="Reviewed spoiler-safe"

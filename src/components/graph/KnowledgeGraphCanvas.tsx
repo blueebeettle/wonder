@@ -18,6 +18,7 @@ import {
   Expand,
   Focus,
   Home,
+  LayoutGrid,
   Maximize2,
   Minus,
   MoreHorizontal,
@@ -25,7 +26,14 @@ import {
   Plus,
   RotateCcw,
   Shrink,
+  X,
 } from 'lucide-react';
+import { useViewport } from '@xyflow/react';
+import type { EntityClassification } from '../../types/knowledge';
+import {
+  computeGroupedNetworkLayout,
+  type GraphGroupRegion,
+} from '../../utils/groupedGraphLayout';
 import { presentRelationship } from '../../services/knowledge/relationshipPresentation';
 import type {
   GraphConceptNode,
@@ -90,6 +98,10 @@ interface KnowledgeGraphCanvasProps {
   visibleEdgeIds?: Set<string>;
   hiddenSpoilerNodeIds?: Set<string>;
   hiddenSpoilerEdgeIds?: Set<string>;
+  /** Recorded Journey exploration path (empty or single-root when no navigation history exists). */
+  trail?: string[];
+  rootClassification?: EntityClassification;
+  isFictionalContext?: boolean;
   allowDynamicExpansion?: boolean;
   /** Show reviewed-spoiler-safe markers (fictional/mythological context only). */
   showSpoilerStatus?: boolean;
@@ -131,16 +143,18 @@ function toFlowNodes(
   hiddenSpoilerNodeIds: Set<string> | undefined,
   showSpoilerStatus: boolean,
   onExpandNode: (nodeId: string) => void,
-  existingPositions?: Map<string, { x: number; y: number }>
+  existingPositions?: Map<string, { x: number; y: number }>,
+  visitedNodeIds?: Set<string>,
+  dimUnrelated: boolean = false
 ): Node<TopicNodeData>[] {
-  const hasSelection = selectedNodeId.length > 0;
   return conceptNodes.map((concept) => {
     const isSelected = concept.id === selectedNodeId;
     const isHighlighted = !isSelected && highlightedNodeIds.has(concept.id);
-    const isDimmed = hasSelection && !isSelected && !isHighlighted;
+    const isDimmed = dimUnrelated && !isSelected && !isHighlighted;
     const hasStaticExpansion = Boolean(dataset.expansions[concept.id]);
     const canExpand = hasStaticExpansion || allowDynamicExpansion;
     const isExpanded = expandedNodeIds.has(concept.id);
+    const isVisited = visitedNodeIds?.has(concept.id) ?? false;
     const expansionStatus: NodeExpansionStatus =
       nodeExpansionStatusMap?.[concept.id] ??
       (isExpanded ? 'expanded' : 'unexpanded');
@@ -165,6 +179,7 @@ function toFlowNodes(
         isDimmed,
         canExpand,
         isExpanded,
+        isVisited,
         expansionStatus,
         isNewlyAdded: newlyAddedIds.has(concept.id),
         isSpoilerHidden,
@@ -184,9 +199,11 @@ function toFlowEdges(
   selectedEdgeId: string | null,
   visibleEdgeIds: Set<string> | undefined,
   hiddenSpoilerEdgeIds: Set<string> | undefined,
-  onSelectEdge?: (edgeId: string | null) => void
+  onSelectEdge?: (edgeId: string | null) => void,
+  trailPairKeys?: Set<string>
 ): Edge<RelationshipEdgeData>[] {
   const hasNodeSelection = selectedNodeId.length > 0;
+  const isInspectingEdge = Boolean(selectedEdgeId);
   const nodeById = new Map(conceptNodes.map((n) => [n.id, n]));
 
   // Group edges by unordered node pair to compute parallel offsets
@@ -216,8 +233,12 @@ function toFlowEdges(
       isSelected ||
       (hasNodeSelection &&
         (edge.source === selectedNodeId || edge.target === selectedNodeId));
-    const isDimmed =
-      (hasNodeSelection || Boolean(selectedEdgeId)) && !isHighlighted;
+    const isDimmed = isInspectingEdge && !isSelected;
+    const pairKey =
+      edge.source < edge.target
+        ? `${edge.source}::${edge.target}`
+        : `${edge.target}::${edge.source}`;
+    const isOnExplorationPath = trailPairKeys?.has(pairKey) ?? false;
 
     const isSpoilerHidden =
       (hiddenSpoilerEdgeIds?.has(edge.id) ?? false) ||
@@ -257,6 +278,7 @@ function toFlowEdges(
         isSelected,
         isHighlighted,
         isDimmed,
+        isOnExplorationPath,
         isSpoilerHidden,
         evidenceCount: edge.groupedEdges?.length ?? 1,
         accessibleLabel: accessible.inspect,
@@ -267,6 +289,48 @@ function toFlowEdges(
       },
     };
   });
+}
+
+function GroupRegionsLayer({
+  regions,
+  hidden,
+}: {
+  regions: GraphGroupRegion[];
+  hidden: boolean;
+}) {
+  const { x, y, zoom } = useViewport();
+  if (hidden || regions.length === 0) return null;
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 overflow-hidden"
+    >
+      <div
+        style={{
+          transform: `translate(${x}px, ${y}px) scale(${zoom})`,
+          transformOrigin: '0 0',
+        }}
+      >
+        {regions.map((r) => (
+          <div
+            key={r.id}
+            data-graph-group-region={r.id}
+            style={{
+              left: `${r.x}px`,
+              top: `${r.y}px`,
+              width: `${r.width}px`,
+              height: `${r.height}px`,
+            }}
+            className="absolute rounded-3xl border border-dashed border-white/[0.08] bg-white/[0.015]"
+          >
+            <span className="inline-block px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
+              {r.label}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function KnowledgeGraphCanvasInner({
@@ -282,6 +346,9 @@ function KnowledgeGraphCanvasInner({
   visibleEdgeIds,
   hiddenSpoilerNodeIds,
   hiddenSpoilerEdgeIds,
+  trail = [],
+  rootClassification,
+  isFictionalContext = false,
   allowDynamicExpansion = false,
   showSpoilerStatus = false,
   isParked = false,
@@ -316,6 +383,7 @@ function KnowledgeGraphCanvasInner({
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [groupRegions, setGroupRegions] = useState<GraphGroupRegion[]>([]);
   const [offscreenBranchNodeIds, setOffscreenBranchNodeIds] = useState<
     string[]
   >([]);
@@ -359,6 +427,22 @@ function KnowledgeGraphCanvasInner({
     () => new Set(expandedNodeIds),
     [expandedNodeIds]
   );
+
+  const visitedNodeIds = useMemo(
+    () => (trail.length > 1 ? new Set(trail) : new Set<string>()),
+    [trail]
+  );
+
+  const trailPairKeys = useMemo(() => {
+    const set = new Set<string>();
+    if (trail.length <= 1) return set;
+    for (let i = 0; i < trail.length - 1; i++) {
+      const a = trail[i];
+      const b = trail[i + 1];
+      set.add(a < b ? `${a}::${b}` : `${b}::${a}`);
+    }
+    return set;
+  }, [trail]);
 
   const highlightedNodeIds = useMemo(() => {
     const set = new Set<string>();
@@ -419,7 +503,9 @@ function KnowledgeGraphCanvasInner({
         hiddenSpoilerNodeIds,
         showSpoilerStatus,
         onExpandNode,
-        canRestoreSavedPositions ? initialNodePositions : undefined
+        canRestoreSavedPositions ? initialNodePositions : undefined,
+        visitedNodeIds,
+        Boolean(selectedEdgeId)
       );
       const initialFlowEdges = toFlowEdges(
         relationshipEdges,
@@ -429,7 +515,8 @@ function KnowledgeGraphCanvasInner({
         selectedEdgeId,
         visibleEdgeIds,
         hiddenSpoilerEdgeIds,
-        onSelectEdge
+        onSelectEdge,
+        trailPairKeys
       );
 
       if (canRestoreSavedPositions) {
@@ -508,7 +595,9 @@ function KnowledgeGraphCanvasInner({
       hiddenSpoilerNodeIds,
       showSpoilerStatus,
       onExpandNode,
-      combinedPositions
+      combinedPositions,
+      visitedNodeIds,
+      Boolean(selectedEdgeId)
     );
     const updatedEdges = toFlowEdges(
       relationshipEdges,
@@ -518,7 +607,8 @@ function KnowledgeGraphCanvasInner({
       selectedEdgeId,
       visibleEdgeIds,
       hiddenSpoilerEdgeIds,
-      onSelectEdge
+      onSelectEdge,
+      trailPairKeys
     );
 
     layoutVersionRef.current = structuralKey;
@@ -572,6 +662,8 @@ function KnowledgeGraphCanvasInner({
     getViewport,
     initialNodePositions,
     persistCurrentGraphState,
+    visitedNodeIds,
+    trailPairKeys,
   ]);
 
   // Fit graph into safe area (or restore saved camera) once React Flow has measured nodes and is visible
@@ -652,7 +744,9 @@ function KnowledgeGraphCanvasInner({
         hiddenSpoilerNodeIds,
         showSpoilerStatus,
         onExpandNode,
-        positions
+        positions,
+        visitedNodeIds,
+        Boolean(selectedEdgeId)
       );
     });
     setEdges(
@@ -664,7 +758,8 @@ function KnowledgeGraphCanvasInner({
         selectedEdgeId,
         visibleEdgeIds,
         hiddenSpoilerEdgeIds,
-        onSelectEdge
+        onSelectEdge,
+        trailPairKeys
       )
     );
   }, [
@@ -672,6 +767,8 @@ function KnowledgeGraphCanvasInner({
     selectedEdgeId,
     highlightedNodeIds,
     expandedSet,
+    visitedNodeIds,
+    trailPairKeys,
     nodeExpansionStatusMap,
     visibleNodeIds,
     visibleEdgeIds,
@@ -859,6 +956,7 @@ function KnowledgeGraphCanvasInner({
 
   const handleReorganizeGraph = useCallback(() => {
     setOffscreenBranchNodeIds([]);
+    setGroupRegions([]);
     const currentNodes = nodesRef.current;
     const currentEdges = edges;
     if (currentNodes.length === 0) return;
@@ -866,12 +964,60 @@ function KnowledgeGraphCanvasInner({
     layoutGraphWithElk(currentNodes, currentEdges, dataset.rootTopicId).then(
       (layoutedNodes) => {
         setNodes(layoutedNodes);
+        persistCurrentGraphState(layoutedNodes);
         requestAnimationFrame(() => {
           fitView(SAFE_AREA_FIT_OPTIONS);
         });
       }
     );
-  }, [edges, dataset.rootTopicId, setNodes, fitView]);
+  }, [edges, dataset.rootTopicId, setNodes, fitView, persistCurrentGraphState]);
+
+  const handleOrganizeNetwork = useCallback(() => {
+    setOffscreenBranchNodeIds([]);
+    const currentNodes = nodesRef.current;
+    if (currentNodes.length === 0) return;
+
+    const visibleConcepts = visibleNodeIds
+      ? conceptNodes.filter((n) => visibleNodeIds.has(n.id))
+      : conceptNodes;
+    const visibleRels = visibleEdgeIds
+      ? relationshipEdges.filter((e) => visibleEdgeIds.has(e.id))
+      : relationshipEdges;
+
+    const organized = computeGroupedNetworkLayout({
+      nodes: visibleConcepts,
+      edges: visibleRels,
+      rootTopicId: dataset.rootTopicId,
+      rootClassification,
+      isFictionalContext,
+      hiddenSpoilerNodeIds,
+      hiddenSpoilerEdgeIds,
+    });
+
+    const positionedNodes = currentNodes.map((n) => {
+      const pos = organized.positions.get(n.id);
+      return pos ? { ...n, position: pos } : n;
+    });
+    setGroupRegions(organized.regions);
+    setNodes(positionedNodes);
+    persistCurrentGraphState(positionedNodes);
+    requestAnimationFrame(() => {
+      fitView(SAFE_AREA_FIT_OPTIONS);
+    });
+  }, [
+    visibleNodeIds,
+    visibleEdgeIds,
+    conceptNodes,
+    relationshipEdges,
+    dataset.rootTopicId,
+    rootClassification,
+    isFictionalContext,
+    hiddenSpoilerNodeIds,
+    hiddenSpoilerEdgeIds,
+    setNodes,
+    fitView,
+    persistCurrentGraphState,
+  ]);
 
   const handleZoomIn = useCallback(() => {
     zoomIn({ duration: 180 });
@@ -884,6 +1030,7 @@ function KnowledgeGraphCanvasInner({
   const executeReset = useCallback(() => {
     setConfirmResetOpen(false);
     setOffscreenBranchNodeIds([]);
+    setGroupRegions([]);
     layoutVersionRef.current = '';
     pendingFitKeyRef.current = '';
     pendingRestoreViewportRef.current = null;
@@ -934,6 +1081,26 @@ function KnowledgeGraphCanvasInner({
           if (isParked) return;
           updateZoomBand(viewport.zoom);
           setZoomPercent(Math.round(viewport.zoom * 100));
+          if (offscreenBranchNodeIds.length > 0 && containerRef.current) {
+            const rect = containerRef.current.getBoundingClientRect();
+            const stillOffscreen = offscreenBranchNodeIds.filter((id) => {
+              const node = nodesRef.current.find((n) => n.id === id);
+              if (!node) return false;
+              const sx = node.position.x * viewport.zoom + viewport.x;
+              const sy = node.position.y * viewport.zoom + viewport.y;
+              const sw = (node.measured?.width ?? CONCEPT_NODE_WIDTH) * viewport.zoom;
+              const sh = (node.measured?.height ?? CONCEPT_NODE_HEIGHT) * viewport.zoom;
+              return (
+                sx + sw < 20 ||
+                sx > rect.width - 20 ||
+                sy + sh < 20 ||
+                sy > rect.height - 60
+              );
+            });
+            if (stillOffscreen.length !== offscreenBranchNodeIds.length) {
+              setOffscreenBranchNodeIds(stillOffscreen);
+            }
+          }
           persistCurrentGraphState();
         }}
         onEdgeMouseEnter={(_evt, edge) => {
@@ -955,6 +1122,7 @@ function KnowledgeGraphCanvasInner({
           size={1}
           color="rgba(255, 255, 255, 0.08)"
         />
+        <GroupRegionsLayer regions={groupRegions} hidden={focusMode} />
       </ReactFlow>
       </GraphViewContext.Provider>
 
@@ -993,22 +1161,31 @@ function KnowledgeGraphCanvasInner({
         </button>
       )}
 
-      {/* Off-screen branch notice */}
+      {/* Compact, non-obstructive off-screen branch indicator */}
       {offscreenBranchNodeIds.length > 0 && (
-        <button
-          type="button"
-          onClick={handleFocusNewBranch}
-          className={`absolute left-3 z-10 inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[#38BDF8]/40 bg-[#15181E]/95 px-3.5 py-1.5 text-xs font-medium text-[#E0F2FE] shadow-lg transition-colors hover:bg-[#1E2430] sm:left-5 lg:min-h-0 ${
-            focusMode ? 'top-14' : 'top-3'
-          } ${
-            reserveRightDrawer
-              ? 'max-w-[calc(100%-1.5rem)] md:max-w-[calc(100%-21.25rem)] lg:max-w-[calc(100%-2.5rem)]'
-              : 'max-w-[calc(100%-1.5rem)]'
+        <div
+          role="status"
+          className={`absolute z-10 inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/40 bg-[#15181E]/95 p-0.5 pl-2.5 text-[11px] font-medium text-[#E0F2FE] shadow-lg ${
+            focusMode ? 'top-14 left-3' : isFullscreen ? 'top-14 right-3' : 'top-3 right-3'
           }`}
         >
-          <Crosshair className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
-          <span className="truncate">New branch added outside view — Focus</span>
-        </button>
+          <button
+            type="button"
+            onClick={handleFocusNewBranch}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full pr-1.5 hover:text-white lg:min-h-7"
+          >
+            <Crosshair className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
+            <span>Locate new ({offscreenBranchNodeIds.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setOffscreenBranchNodeIds([])}
+            aria-label="Dismiss new branch notice"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#9CA3AF] hover:bg-white/10 hover:text-white lg:h-7 lg:w-7"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
 
       {/* Floating Graph Controls: compact single-row on mobile (< 768 px), full toolbar on tablet/desktop */}
@@ -1090,6 +1267,15 @@ function KnowledgeGraphCanvasInner({
             <Focus className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
           </button>
         )}
+        <button
+          type="button"
+          onClick={handleOrganizeNetwork}
+          aria-label="Organize network"
+          title="Organize network by topic groups"
+          className="hidden h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] md:inline-flex lg:h-8 lg:w-8"
+        >
+          <LayoutGrid className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
+        </button>
         <button
           type="button"
           onClick={handleReorganizeGraph}
@@ -1217,6 +1403,18 @@ function KnowledgeGraphCanvasInner({
             >
               <Home className="h-4 w-4 text-[#9CA3AF]" />
               Return to root
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                handleOrganizeNetwork();
+                setMoreMenuOpen(false);
+              }}
+              className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-[#F2EFE9] hover:bg-[#1E232D]"
+            >
+              <LayoutGrid className="h-4 w-4 text-[#38BDF8]" />
+              Organize network
             </button>
             <button
               type="button"

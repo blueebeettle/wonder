@@ -330,8 +330,11 @@ export interface JourneyConnectionGroup {
   cards: JourneyConnection[];
 }
 
-function classifyConnectionGroup(params: {
-  card: JourneyConnection;
+export function classifyConnectionGroup(params: {
+  card: Pick<
+    JourneyConnection,
+    'topicHidden' | 'category' | 'targetClassification' | 'relations'
+  >;
   sourceClassification?: EntityClassification;
   sourceCategory?: string;
   isFictionalContext: boolean;

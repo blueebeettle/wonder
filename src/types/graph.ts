@@ -118,6 +118,7 @@ export interface TopicNodeData extends Record<string, unknown> {
   isDimmed: boolean;
   canExpand: boolean;
   isExpanded: boolean;
+  isVisited?: boolean;
   expansionStatus?: NodeExpansionStatus;
   isNewlyAdded?: boolean;
   isSpoilerHidden?: boolean;
@@ -132,6 +133,7 @@ export interface RelationshipEdgeData extends Record<string, unknown> {
   isSelected?: boolean;
   isHighlighted: boolean;
   isDimmed: boolean;
+  isOnExplorationPath?: boolean;
   isSpoilerHidden?: boolean;
   parallelIndex?: number;
   parallelCount?: number;
