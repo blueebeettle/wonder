@@ -108,6 +108,7 @@ export function ExpandConnectionsControl({
   error,
   note,
   onExpand,
+  compact = false,
 }: {
   nodeId: string;
   status: NodeExpansionStatus;
@@ -116,9 +117,10 @@ export function ExpandConnectionsControl({
   /** Shown for an expanded node whose Wikidata connections were incomplete (a partial result). */
   note?: string | null;
   onExpand: (nodeId: string) => void;
+  compact?: boolean;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div className={compact ? '' : 'space-y-1.5'}>
       <button
         type="button"
         disabled={
@@ -128,7 +130,9 @@ export function ExpandConnectionsControl({
           graphLimitReached
         }
         onClick={() => onExpand(nodeId)}
-        className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-medium transition-colors md:min-h-0 ${
+        className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition-colors md:min-h-0 ${
+          compact ? 'px-3 py-1.5' : 'w-full gap-2 px-4 py-2'
+        } ${
           status === 'expanded'
             ? 'cursor-default border-[#38BDF8]/25 bg-[#38BDF8]/10 text-[#7DD3FC]'
             : status === 'loading'
@@ -143,36 +147,44 @@ export function ExpandConnectionsControl({
         {status === 'loading' && (
           <>
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Expanding Connections…
+            {compact ? 'Expanding…' : 'Expanding Connections…'}
           </>
         )}
         {status === 'expanded' && (
           <>
             <Check className="h-3.5 w-3.5" />
-            Connections Expanded
+            {compact ? 'Expanded' : 'Connections Expanded'}
           </>
         )}
-        {status === 'exhausted' && <span>No Further Connections Available</span>}
+        {status === 'exhausted' && (
+          <span>
+            {compact ? 'No More' : 'No Further Connections Available'}
+          </span>
+        )}
         {status === 'failed' && (
           <>
             <RefreshCw className="h-3.5 w-3.5" />
-            Retry Expansion
+            {compact ? 'Retry' : 'Retry Expansion'}
           </>
         )}
         {status === 'unexpanded' && (
           <>
             <Plus className="h-3.5 w-3.5" />
             {graphLimitReached
-              ? 'Graph Node Limit Reached'
-              : 'Expand Connections'}
+              ? compact
+                ? 'Limit'
+                : 'Graph Node Limit Reached'
+              : compact
+                ? 'Expand'
+                : 'Expand Connections'}
           </>
         )}
       </button>
 
-      {status === 'failed' && error && (
+      {!compact && status === 'failed' && error && (
         <p className="text-[11px] text-amber-300/90">{error}</p>
       )}
-      {status === 'expanded' && note && (
+      {!compact && status === 'expanded' && note && (
         <p data-expansion-note="partial" className="text-[11px] text-amber-300/90">
           {note}
         </p>

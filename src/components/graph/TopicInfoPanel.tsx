@@ -249,7 +249,15 @@ export function TopicInfoPanel({
             {onRevealSpoiler && (
               <button
                 type="button"
-                onClick={() => onRevealSpoiler(selectedEdge.id)}
+                onClick={() => {
+                  if (hiddenSpoilerNodeIds?.has(edgeSourceNode.id)) {
+                    onRevealSpoiler(edgeSourceNode.id);
+                  }
+                  if (hiddenSpoilerNodeIds?.has(edgeTargetNode.id)) {
+                    onRevealSpoiler(edgeTargetNode.id);
+                  }
+                  onRevealSpoiler(selectedEdge.id);
+                }}
                 className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/15 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-400/25 lg:min-h-0"
               >
                 <Eye className="h-3.5 w-3.5" />
@@ -607,30 +615,24 @@ export function TopicInfoPanel({
         </div>
       </div>
 
-      {/* Collapsed mobile summary + quick action */}
+      {/* Collapsed mobile quick bar: essential title + connection count + expand */}
       {!isMobileSheetExpanded && (
-        <div className="mt-2 space-y-2 md:hidden">
-          {displaySummary && (
-            <p className="line-clamp-2 text-xs leading-relaxed text-[#9CA3AF]">
-              {displaySummary}
-            </p>
+        <div className="mt-1.5 flex items-center justify-between gap-2 md:hidden">
+          <span className="text-xs text-[#9CA3AF]">
+            {connectedEntries.length}{' '}
+            {connectedEntries.length === 1 ? 'connection' : 'connections'}
+          </span>
+          {canExpand && (
+            <ExpandConnectionsControl
+              nodeId={selectedNode.id}
+              status={expansionStatus}
+              graphLimitReached={graphLimitReached}
+              error={expansionError}
+              note={expansionNote}
+              onExpand={onExpandNode}
+              compact
+            />
           )}
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-[#6B7280]">
-              {connectedEntries.length}{' '}
-              {connectedEntries.length === 1 ? 'connection' : 'connections'}
-            </span>
-            {canExpand && (
-              <ExpandConnectionsControl
-                nodeId={selectedNode.id}
-                status={expansionStatus}
-                graphLimitReached={graphLimitReached}
-                error={expansionError}
-                note={expansionNote}
-                onExpand={onExpandNode}
-              />
-            )}
-          </div>
         </div>
       )}
 

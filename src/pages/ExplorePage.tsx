@@ -234,9 +234,10 @@ function ExploreWorkspace({
   if (view === 'graph' && !graphMounted) setGraphMounted(true);
   const renderGraph = graphMounted || view === 'graph';
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [focusMode, setFocusMode] = useState(
-    () => initialSnapshot?.focusMode ?? false
-  );
+  const [focusMode, setFocusMode] = useState(() => {
+    if (initialSnapshot) return initialSnapshot.focusMode;
+    return typeof window !== 'undefined' ? window.innerWidth < 768 : false;
+  });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [mobileSheetExpanded, setMobileSheetExpanded] = useState(
     () => initialSnapshot?.mobileSheetExpanded ?? false
@@ -1309,11 +1310,7 @@ function ExploreWorkspace({
             Home
           </Link>
 
-          <div
-            className={`${
-              isJourney ? 'hidden md:flex' : 'flex'
-            } min-w-0 items-center gap-2.5`}
-          >
+          <div className="hidden min-w-0 items-center gap-2.5 md:flex">
             <h1 className="font-editorial min-w-0 truncate text-base font-normal text-[#F2EFE9] sm:text-xl">
               {headerTitle}
             </h1>
@@ -1432,6 +1429,7 @@ function ExploreWorkspace({
               showSpoilerStatus={showPerspectiveSelector}
               isParked={isJourney}
               reserveRightDrawer={panelOpen}
+              hasMobileSheetOpen={panelOpen && !isJourney}
               focusMode={focusGraph.active}
               focusTargetLabel={focusTargetLabel}
               isFullscreen={isFullscreen && !isJourney}

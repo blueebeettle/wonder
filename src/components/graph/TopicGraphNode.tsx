@@ -167,7 +167,7 @@ export const TopicGraphNode = memo(function TopicGraphNode({
         } ${
           isCentral
             ? 'font-editorial text-[19px] font-normal tracking-tight'
-            : 'text-[13px] font-medium'
+            : 'text-[14px] font-medium'
         }`}
       >
         {displayTitle}

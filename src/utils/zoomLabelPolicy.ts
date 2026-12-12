@@ -56,11 +56,24 @@ export function getEdgeLabelVisibility(params: {
   isFocused: boolean;
   /** A spoiler-protected relationship shows only a generic placeholder label, which is pure noise when zoomed out. */
   isPlaceholder?: boolean;
+  /** Compact mobile viewports hide non-highlighted labels in the mid band to reduce clutter. */
+  isCompact?: boolean;
 }): EdgeLabelVisibility {
-  const { band, isSelected, isHighlighted, isHovered, isFocused, isPlaceholder = false } = params;
+  const {
+    band,
+    isSelected,
+    isHighlighted,
+    isHovered,
+    isFocused,
+    isPlaceholder = false,
+    isCompact = false,
+  } = params;
   if (isSelected || isHovered || isFocused) return 'full';
   if (band === 'high') return 'full';
-  if (band === 'mid') return isHighlighted ? 'full' : 'muted';
+  if (band === 'mid') {
+    if (isCompact) return isHighlighted ? 'full' : 'hidden';
+    return isHighlighted ? 'full' : 'muted';
+  }
   if (isPlaceholder) return 'hidden';
   return isHighlighted ? 'muted' : 'hidden';
 }

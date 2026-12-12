@@ -1,9 +1,9 @@
 # Pending Tasks & Known Limitations
 
-## Status: Stage 3G.3 & 3G.4 (mobile UX simplification & relationship presentation) — **implemented, uncommitted, awaiting owner review & physical-device re-test**
+## Status: Stage 3G.5 (mobile graph experience redesign) — **implemented, uncommitted, awaiting owner review & physical-device acceptance**
 
-- **Stage 3F.3–3G.2 committed as `d2f287b`** (`HEAD` equals `origin/main`).
-- **Stage 3G.3 & 3G.4 scope**: Simplified mobile shell (`48 px` header without tagline, quick search, compact secondary menu replacing redundant drawer), simplified mobile Explore header (removed curated-topic strip and duplicate title on `< 768 px`), redesigned `JourneyView` (145-char summary preview + `Read full summary`, earlier connected topics, WCAG AA card contrast, consolidated `Sources & evidence` disclosure), and added deterministic `relationshipPresentation.ts` (forward/inverse templates, qualifier preservation, conservative unknown fallback, contextual grouping, strict spoiler redaction), plus Browser Back and interrupted-load/expansion continuity fixes. **349/349 tests, `tsc -b`, `oxlint` (0 warnings), and `vite build` clean; browser-verified across 4 viewports and 5 topics with 0 console errors.**
+- **Stage 3G.3–3G.4 committed as `35775cf`** (`HEAD` equals `origin/main`).
+- **Stage 3G.5 scope**: Readable initial mobile camera (`90%` centered on root/selected node via `graphCamera.ts`, `12.6 px` screen-space connected node titles vs `5.0 px` before), focus-first new mobile sessions with `View full network`, compact single-row mobile toolbar (`191.33 × 53.33 px`, `-70.8%` area) + `More graph controls` menu, `bottom-48` toolbar clearance above collapsed sheet (`34.33 px` gap), compact `157.67 px` collapsed sheet, short `presentRelationship().label` edge labels with `mid`-band compact hiding, and fixed `Reveal this relationship` to reveal hidden endpoints too. **353/353 tests, `tsc -b`, `oxlint` (0 warnings), and `vite build` clean; browser-verified across 5 viewports and 4 topics.**
 
 ### Stage 3F / 3G limitations (honest list)
 - **M1.** **Emulated, not physical.** Touch sizing, safe areas, bottom sheet, Focus Mode, and Full-Screen Graph were checked in an emulated desktop browser pane (`webview_browser` exposes single-pointer `page.mouse` only, so **multi-touch pinch-zoom was not tested**). No physical touch device, no real notch / home-indicator (`env(safe-area-inset-*)` is 0 in emulation), no Safari/iOS, no screen reader.
@@ -16,11 +16,11 @@
 - **M8.** **Inline licence links inside the attribution sentence** remain smaller than 44 px (they sit in running text); the separate "Read article" / "View entity" links are 44 px high on mobile.
 - **M9.** **Tests cannot prove live state preservation.** There is no DOM in `node --test`. Focus Mode, Journey evidence redaction, and bottom-sheet rendering are unit/SSR-tested; live camera/position preservation across view switches and Focus Mode was verified in the browser.
 
-### Physical-Device Testing Checklist (for owner QA)
-1. **iOS Safari & Android Chrome (375–430 px)**: Verify pinch-to-zoom, 1-finger pan, node drag without accidental selection, and single-tap node/edge selection opening the collapsed bottom sheet.
-2. **Bottom Sheet & Safe Areas**: Expand/collapse the bottom sheet, scroll `Connected in Graph` & `Structured Knowledge`, and check notch/home-indicator clearance in both normal and **Full-Screen Graph** modes.
-3. **Focus Mode & Journey Evidence**: Enter Focus Mode, expand a node, exit Focus Mode, switch to Journey, expand a multi-claim `Evidence` panel, and switch back to Graph.
-4. **Tablet (768–1024 px)**: Verify touch targets (`+`, toolbar, `Journey`/`Graph` switch, `Hide Panel`), panel toggle, and Full-Screen Graph usability.
+### Physical-Device Acceptance Checklist (for owner QA against `vite preview` `:4173`)
+1. **Mobile Journey & Shell (`375–430 px`)**: Confirm compact header (`48 px`), secondary menu (`Challenges`), early visibility of connected topics, `Read full summary`, contextual groups, and single `Sources & evidence` disclosure.
+2. **Mobile Graph Readability (`375–430 px`)**: Confirm readable initial zoom (`90%`), focus-first default, `View full network`, single-row toolbar + `More graph controls` menu, and zero overlap with collapsed bottom sheet.
+3. **Touch & Continuity**: Test pinch-to-zoom, 1-finger pan, node drag without accidental selection, bottom-sheet internal scroll, `Reveal this relationship` in `Cautious` mode, and `Explore → Home / Profile / Saved → Explore` session/camera preservation.
+4. **Tablet (`768–1024 px`)**: Confirm 9-button toolbar, `44 px` touch targets, and unobstructed drawer/canvas.
 
 ### Caching limitations (Stage 3E, honest list)
 - **C1.** **No service worker and no fully offline application launch.** Saved *knowledge* survives failed Wikipedia/Wikidata requests, but the app's own HTML/JS must still be loadable. Image thumbnails are not cached by Wonder.

@@ -2,13 +2,13 @@
 
 ## 1. Repository & Git Status
 - **Branch**: `main`
-- **Latest commit**: `d2f287b` (`feat: touch-friendly graph, exploration continuity, and mobile performance`). `HEAD` equals `origin/main`. Earlier commits: `3cf52c1` (Stage 3F.1–3F.2), `d218b8a` (Stage 3E + spoiler-safe Structured Knowledge), `10bde87` (Audit Batch 2 + Browser QA corrections).
-- **Working tree status**: **Uncommitted changes present** — Stage 3G.3 & 3G.4 (mobile UX simplification, Journey redesign, deterministic relationship presentation, and continuity edge-case hardening) are implemented and verified, but **nothing from Stage 3G.3–3G.4 has been committed or pushed**. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
-- **Stage 3G.3–3G.4 — new files**: `src/services/knowledge/relationshipPresentation.ts`, `tests/relationshipPresentation.test.ts`.
-- **Stage 3G.3–3G.4 — modified files**: `src/components/BrandMark.tsx`, `src/components/Sidebar.tsx`, `src/layouts/AppLayout.tsx`, `src/pages/ExplorePage.tsx`, `src/services/knowledge/journeyModel.ts`, `src/components/journey/JourneyView.tsx`, `tests/journeyView.test.ts`, `tests/touchGraphAndFocus.test.ts`, `tests/explorationContinuity.test.ts`, `CLAUDE.md`, and `docs/*.md`.
+- **Latest commit**: `35775cf` (`feat: simplify mobile UX and humanize knowledge relationships (Stage 3G.3-3G.4)`). `HEAD` equals `origin/main`. Earlier commits: `d2f287b` (Stage 3F.3–3G.2), `3cf52c1` (Stage 3F.1–3F.2), `d218b8a` (Stage 3E + spoiler-safe Structured Knowledge).
+- **Working tree status**: **Uncommitted changes present** — Stage 3G.5 (mobile graph experience redesign) is implemented and verified, but **nothing from Stage 3G.5 has been committed or pushed**. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
+- **Stage 3G.5 — new files**: `src/utils/graphCamera.ts`, `tests/mobileGraphRedesign.test.ts`.
+- **Stage 3G.5 — modified files**: `src/components/graph/graphViewContext.ts`, `src/components/graph/KnowledgeGraphCanvas.tsx`, `src/components/graph/TopicGraphNode.tsx`, `src/components/graph/TopicGraphEdge.tsx`, `src/components/graph/TopicDetailParts.tsx`, `src/components/graph/TopicInfoPanel.tsx`, `src/pages/ExplorePage.tsx`, `src/utils/zoomLabelPolicy.ts`, `CLAUDE.md`, and `docs/*.md`.
 - **Untracked tooling directory**: `.claude/` (dev-server entry `launch.json` used only to run the browser verification pane). **Never commit it**; it is not part of the product.
-- **Latest completed stage**: **Stage 3G.3 & 3G.4 — Mobile UX Simplification and Relationship Presentation** (implemented, uncommitted, awaiting owner review & physical-device re-test). Stage 3F.3–3G.2 is committed as `d2f287b`.
-- **Immediate next task**: owner review → physical-device re-test → commit decision (see [PENDING_TASKS.md](PENDING_TASKS.md)). Do not start a new stage unprompted.
+- **Latest completed stage**: **Stage 3G.5 — Mobile Graph Experience Redesign** (implemented, uncommitted, awaiting owner review & physical-device acceptance). Stage 3G.3–3G.4 is committed as `35775cf`.
+- **Immediate next task**: owner review → physical-device acceptance → commit decision (see [PENDING_TASKS.md](PENDING_TASKS.md)). Do not start a new stage unprompted.
 
 ---
 
@@ -29,7 +29,7 @@
 - **Dev server**: `npm run dev` (default `http://localhost:5173`)
 - **Build**: `npm run build` (`tsc -b && vite build`)
 - **Lint**: `npm run lint` (`oxlint`)
-- **All unit/component regression tests** (19 files, 349 tests):
+- **All unit/component regression tests** (20 files, 353 tests):
   ```powershell
   node --test tests/*.test.ts
   ```
@@ -38,7 +38,20 @@
 ---
 
 ## 4. Latest Recorded Verification Results
-### Stage 3G.3 & 3G.4 — Mobile UX Simplification & Relationship Presentation
+### Stage 3G.5 — Mobile Graph Experience Redesign
+**Automated** (run after the final code edit): `node --test tests/*.test.ts` — **353 tests, 353 pass, 0 fail** (349 baseline + 4 in `tests/mobileGraphRedesign.test.ts`). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
+
+**Real browser** (`http://localhost:4173` production preview, emulated viewports `320×640`, `375×812`, `390×844`, `768×1024`, `1366×900` — **not** a physical device):
+- **Before vs After (`375×812`, `Black Holes` Graph View)**:
+  - Initial zoom: `38%` → **`90%`** (Focus Mode active by default on new mobile session; `View full network` expands to all `16` nodes while keeping `90%` zoom).
+  - Effective node-title screen-space font size: connected `5.00 px` → **`12.60 px`** (`14 px` CSS × `0.9`); central `7.31 px` → **`17.10 px`** (`19 px` CSS × `0.9`).
+  - Toolbar footprint: `351.33 × 99.33 px` (`34,899 px²`, 2 rows) → **`191.33 × 53.33 px` (`10,204 px²`, 1 row)** (`~70.8%` area reduction; 4 primary `44×44` buttons + `More graph controls` menu).
+  - Collapsed bottom sheet height: `206.67 px` → **`157.67 px`**, with `toolbar.bottom` (`563.33 px`) `34.33 px` above `sheet.top` (`597.67 px`) (`0` overlap).
+  - Canvas height: `645.33 px` (`0` horizontal overflow).
+- **Persistence & Navigation (`375×812`)**: Manual zoom `108%` and `View full network` choice survived `Graph → Journey → Graph` and `Explore → Home → Explore` with exact node positions preserved.
+- **Multi-viewport & Topics**: `320×640` (`One Piece` `Cautious` mode: `Reveal this relationship` revealed `characters` `P674` / `Portgas D. Rouge`, hidden edges `12 → 11`, 0 leaks), `390×844` (`Alan Turing`: `90%` initial zoom, short edge labels `Occupation`/`Member of`/`Notable work`, bottom sheet expand/scroll/collapse), `768×1024` (`Black Holes`: full 9-button tablet toolbar), `1366×900` (`Marie Curie`: Focus Mode off by default, docked right panel). `0` unexpected console errors (1 benign Chromium `ResizeObserver loop` notice at `390×844`).
+
+### Stage 3G.3 & 3G.4 — Mobile UX Simplification & Relationship Presentation (committed as `35775cf`)
 **Automated** (run after the final code edit): `node --test tests/*.test.ts` — **349 tests, 349 pass, 0 fail** (343 baseline + 6 in `tests/relationshipPresentation.test.ts`). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
 
 **Real browser** (`http://localhost:4173` production preview, emulated viewports `1366×900`, `768×1024`, `375×812`, `320×640` — **not** a physical device):

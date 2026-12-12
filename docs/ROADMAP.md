@@ -57,10 +57,13 @@ All six findings were corrected and covered by deterministic tests; see [PENDING
 - ✅ **3G.1 Exploration continuity**: `ExplorationSessionContext` preserves root/selected topic, discovered nodes/edges, Journey trail, expanded topics, node positions, camera viewport, filters, spoiler reveals, and Focus Mode across all in-app routes while unmounting React Flow on unrelated routes.
 - ✅ **3G.2 Performance recovery**: `React.memo` on nodes/edges, stabilized edge obstacle keys, parked-graph `setNodes`/`setEdges` skip, lighter node shadows/transitions, and dev-vs-prod benchmarking.
 
-## 5C. Stage 3G.3 & 3G.4 — Mobile UX Simplification & Relationship Presentation *(Implemented — uncommitted, awaiting owner review)*
+## 5C. Stage 3G.3 & 3G.4 — Mobile UX Simplification & Relationship Presentation *(Committed as `35775cf`)*
 - ✅ Compact `48 px` mobile shell header (no tagline, quick Search, compact secondary menu replacing redundant drawer) and streamlined mobile Explore header (no duplicate title or curated-topic strip).
 - ✅ Redesigned `JourneyView` (145-char summary preview + `Read full summary`, earlier connected topics, WCAG AA card contrast, single consolidated `Sources & evidence` disclosure per card).
 - ✅ Deterministic `relationshipPresentation.ts` (forward/inverse templates, material qualifier preservation, conservative unknown-property fallback, contextual grouping, strict spoiler redaction) and continuity edge-case hardening (Browser Back/Forward, interrupted loads/expansions).
+
+## 5D. Stage 3G.5 — Mobile Graph Experience Redesign *(Implemented — uncommitted, awaiting owner review & physical-device acceptance)*
+- ✅ Readable initial mobile camera (`90%` centered on root/selected node via `graphCamera.ts`), focus-first new mobile sessions with `View full network`, single-row compact mobile toolbar + `More graph controls` menu (`-70.8%` area), `bottom-48` clearance above the compact `157.67 px` collapsed sheet, short `presentRelationship().label` edge labels, and endpoint-safe `Reveal this relationship`.
 - ✅ Larger touch targets (`≥ 44×44` CSS px for mobile & tablet controls without increasing desktop `≥ 1024 px` density), single-tap selection, explicit expansion controls, and drag/pan click suppression.
 - ✅ Collapsible mobile bottom sheet (`TopicInfoPanel` adapted for `< 768 px` with collapsed/expanded states, safe-area padding, and accessible internal scrolling; desktop panel preserved).
 - ✅ Full-screen graph mode (`fixed inset-0 z-40` without unmounting React Flow) with an obvious `Exit Full Screen` control and `Escape` support.

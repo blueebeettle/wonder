@@ -20,11 +20,13 @@ import {
   Home,
   Maximize2,
   Minus,
+  MoreHorizontal,
   Network,
   Plus,
   RotateCcw,
   Shrink,
 } from 'lucide-react';
+import { presentRelationship } from '../../services/knowledge/relationshipPresentation';
 import type {
   GraphConceptNode,
   GraphRelationshipEdge,
@@ -48,6 +50,11 @@ import {
   nextZoomBand,
   type ZoomBand,
 } from '../../utils/zoomLabelPolicy';
+import {
+  computeReadableInitialZoom,
+  DEFAULT_NODE_TITLE_CSS_PX,
+  isMobileGraphViewport,
+} from '../../utils/graphCamera';
 import { GraphViewContext } from './graphViewContext';
 import { TopicGraphEdge } from './TopicGraphEdge';
 import { TopicGraphNode } from './TopicGraphNode';
@@ -90,6 +97,8 @@ interface KnowledgeGraphCanvasProps {
   isParked?: boolean;
   /** True when the tablet/mobile overlay drawer is open over the right edge (768-1023px). */
   reserveRightDrawer?: boolean;
+  /** True when the mobile bottom sheet (<768px) is open, so the toolbar shifts above it. */
+  hasMobileSheetOpen?: boolean;
   focusMode?: boolean;
   /** Spoiler-safe label for the focused topic shown in the Focus Mode indicator. */
   focusTargetLabel?: string;
@@ -214,12 +223,24 @@ function toFlowEdges(
       (hiddenSpoilerEdgeIds?.has(edge.id) ?? false) ||
       (hiddenSpoilerNodeIds?.has(edge.source) ?? false) ||
       (hiddenSpoilerNodeIds?.has(edge.target) ?? false);
+    const sourceTitle = nodeById.get(edge.source)?.title ?? '';
+    const targetTitle = nodeById.get(edge.target)?.title ?? '';
     const accessible = buildEdgeAccessibleLabels({
       edge,
-      sourceTitle: nodeById.get(edge.source)?.title,
-      targetTitle: nodeById.get(edge.target)?.title,
+      sourceTitle,
+      targetTitle,
       isSpoilerHidden,
     });
+    const displayLabel = isSpoilerHidden
+      ? edge.label
+      : presentRelationship({
+          sourceTitle,
+          targetTitle,
+          relationLabel: edge.label,
+          direction: 'outgoing',
+          propertyId: edge.propertyId,
+          isHidden: false,
+        }).label;
 
     return {
       id: edge.id,
@@ -231,7 +252,7 @@ function toFlowEdges(
       hidden: visibleEdgeIds ? !visibleEdgeIds.has(edge.id) : false,
       ariaLabel: accessible.description,
       data: {
-        label: edge.label,
+        label: displayLabel,
         propertyId: edge.propertyId,
         isSelected,
         isHighlighted,
@@ -265,6 +286,7 @@ function KnowledgeGraphCanvasInner({
   showSpoilerStatus = false,
   isParked = false,
   reserveRightDrawer = false,
+  hasMobileSheetOpen = false,
   focusMode = false,
   focusTargetLabel,
   isFullscreen = false,
@@ -279,7 +301,8 @@ function KnowledgeGraphCanvasInner({
   initialViewport = null,
   onPersistGraphState,
 }: KnowledgeGraphCanvasProps) {
-  const { fitView, setViewport, zoomIn, zoomOut, getViewport } = useReactFlow();
+  const { fitView, setViewport, setCenter, zoomIn, zoomOut, getViewport } =
+    useReactFlow();
   const nodesInitialized = useNodesInitialized();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<TopicNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<
@@ -292,11 +315,13 @@ function KnowledgeGraphCanvasInner({
   const zoomBandRef = useRef<ZoomBand>('high');
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [offscreenBranchNodeIds, setOffscreenBranchNodeIds] = useState<
     string[]
   >([]);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
   const nodesRef = useRef<Node<TopicNodeData>[]>([]);
   const layoutVersionRef = useRef<string>('');
   const pendingFitKeyRef = useRef<string>('');
@@ -565,9 +590,47 @@ function KnowledgeGraphCanvasInner({
     }
     if (pendingFitKeyRef.current === structuralKey) {
       pendingFitKeyRef.current = '';
+      const width =
+        containerRef.current?.clientWidth ??
+        (typeof window !== 'undefined' ? window.innerWidth : 1024);
+      if (isMobileGraphViewport(width)) {
+        const targetNode =
+          nodes.find((n) => n.id === selectedNodeId && !n.hidden) ??
+          nodes.find((n) => n.id === dataset.rootTopicId) ??
+          nodes[0];
+        const readableZoom = computeReadableInitialZoom({
+          nodeTitleCssPx: DEFAULT_NODE_TITLE_CSS_PX,
+        });
+        if (targetNode) {
+          const cx =
+            targetNode.position.x +
+            (targetNode.measured?.width ?? CONCEPT_NODE_WIDTH) / 2;
+          const cy =
+            targetNode.position.y +
+            (targetNode.measured?.height ?? CONCEPT_NODE_HEIGHT) / 2;
+          setCenter(cx, cy, { zoom: readableZoom, duration: 0 });
+          const band = initialZoomBand(readableZoom);
+          zoomBandRef.current = band;
+          setZoomBand(band);
+          setZoomPercent(Math.round(readableZoom * 100));
+          persistCurrentGraphState();
+          return;
+        }
+      }
       fitView(SAFE_AREA_FIT_OPTIONS);
     }
-  }, [isParked, nodesInitialized, structuralKey, nodes.length, fitView, setViewport]);
+  }, [
+    isParked,
+    nodesInitialized,
+    structuralKey,
+    nodes,
+    selectedNodeId,
+    dataset.rootTopicId,
+    fitView,
+    setViewport,
+    setCenter,
+    persistCurrentGraphState,
+  ]);
 
   // Update selection/highlight/status styling in-place without moving nodes (skipped while parked in Journey)
   useEffect(() => {
@@ -644,10 +707,38 @@ function KnowledgeGraphCanvasInner({
     setZoomBand(initial);
   }, [getViewport]);
 
+  const isCompactViewport =
+    typeof window !== 'undefined' ? isMobileGraphViewport(window.innerWidth) : false;
+
   const graphViewState = useMemo(
-    () => ({ zoomBand, hoveredEdgeId }),
-    [zoomBand, hoveredEdgeId]
+    () => ({ zoomBand, hoveredEdgeId, isCompact: isCompactViewport }),
+    [zoomBand, hoveredEdgeId, isCompactViewport]
   );
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(e.target as globalThis.Node)
+      ) {
+        setMoreMenuOpen(false);
+        setConfirmResetOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMoreMenuOpen(false);
+        setConfirmResetOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [moreMenuOpen]);
 
   const wasRecentDragOrPan = () =>
     isDraggingOrPanningRef.current ||
@@ -883,7 +974,7 @@ function KnowledgeGraphCanvasInner({
               onClick={onToggleFocusMode}
               className="inline-flex min-h-9 shrink-0 items-center rounded-full bg-[#222736] px-2.5 text-[11px] font-medium text-[#E0E7FF] hover:bg-[#2B3144] lg:min-h-6"
             >
-              Exit Focus
+              View full network
             </button>
           )}
         </div>
@@ -920,11 +1011,14 @@ function KnowledgeGraphCanvasInner({
         </button>
       )}
 
-      {/* Floating Zoom, Camera, Focus, Reorganize, Reset & Fullscreen Controls */}
+      {/* Floating Graph Controls: compact single-row on mobile (< 768 px), full toolbar on tablet/desktop */}
       <div
+        ref={moreMenuRef}
         role="toolbar"
         aria-label="Graph controls"
-        className={`absolute bottom-3 left-3 z-10 flex flex-wrap items-center gap-0.5 rounded-xl border border-white/[0.08] bg-[#15181E]/95 p-1 shadow-lg sm:bottom-5 sm:left-5 lg:gap-1 ${
+        className={`absolute left-3 z-10 flex flex-nowrap items-center gap-0.5 rounded-xl border border-white/[0.08] bg-[#15181E]/95 p-1 shadow-lg transition-[bottom] duration-150 md:bottom-5 md:left-5 md:flex-wrap lg:gap-1 ${
+          hasMobileSheetOpen ? 'bottom-48' : 'bottom-3'
+        } ${
           reserveRightDrawer
             ? 'max-w-[calc(100%-1.5rem)] md:max-w-[calc(100%-21.25rem)] lg:max-w-[calc(100%-2.5rem)]'
             : 'max-w-[calc(100%-1.5rem)] sm:max-w-[calc(100%-2.5rem)]'
@@ -939,7 +1033,7 @@ function KnowledgeGraphCanvasInner({
         >
           <Minus className="h-4 w-4" />
         </button>
-        <span className="min-w-[40px] text-center text-xs font-medium tabular-nums text-[#9CA3AF]">
+        <span className="hidden min-w-[40px] text-center text-xs font-medium tabular-nums text-[#9CA3AF] md:inline-block">
           {zoomPercent}%
         </span>
         <button
@@ -951,13 +1045,13 @@ function KnowledgeGraphCanvasInner({
         >
           <Plus className="h-4 w-4" />
         </button>
-        <div className="mx-0.5 h-5 w-px bg-white/[0.08] lg:mx-1 lg:h-4" />
+        <div className="mx-0.5 hidden h-5 w-px bg-white/[0.08] md:block lg:mx-1 lg:h-4" />
         <button
           type="button"
           onClick={handleFitView}
           aria-label="Fit to view"
           title="Fit graph to view"
-          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] lg:h-8 lg:w-8"
+          className="hidden h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] md:inline-flex lg:h-8 lg:w-8"
         >
           <Maximize2 className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
         </button>
@@ -976,7 +1070,7 @@ function KnowledgeGraphCanvasInner({
           onClick={handleReturnToRoot}
           aria-label="Return to root topic"
           title="Return to root topic"
-          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] lg:h-8 lg:w-8"
+          className="hidden h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] md:inline-flex lg:h-8 lg:w-8"
         >
           <Home className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
         </button>
@@ -985,9 +1079,9 @@ function KnowledgeGraphCanvasInner({
             type="button"
             onClick={onToggleFocusMode}
             aria-pressed={focusMode}
-            aria-label={focusMode ? 'Exit focus mode' : 'Focus on selected topic'}
-            title={focusMode ? 'Exit focus mode' : 'Focus on selected topic'}
-            className={`inline-flex h-11 w-11 items-center justify-center rounded-lg transition-colors lg:h-8 lg:w-8 ${
+            aria-label={focusMode ? 'View full network' : 'Focus on selected topic'}
+            title={focusMode ? 'View full network' : 'Focus on selected topic'}
+            className={`hidden h-11 w-11 items-center justify-center rounded-lg transition-colors md:inline-flex lg:h-8 lg:w-8 ${
               focusMode
                 ? 'bg-[#8B7CF6]/20 text-[#C4B5FD] ring-1 ring-[#8B7CF6]/45'
                 : 'text-[#9CA3AF] hover:bg-[#1F242E] hover:text-[#F2EFE9]'
@@ -1001,13 +1095,13 @@ function KnowledgeGraphCanvasInner({
           onClick={handleReorganizeGraph}
           aria-label="Reorganize graph"
           title="Reorganize graph layout"
-          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] lg:h-8 lg:w-8"
+          className="hidden h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] md:inline-flex lg:h-8 lg:w-8"
         >
           <Network className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
         </button>
 
         {confirmResetOpen ? (
-          <div className="ml-1 flex items-center gap-1 rounded-lg border border-amber-400/30 bg-[#1B1F28] px-2 py-1 text-xs">
+          <div className="ml-1 hidden items-center gap-1 rounded-lg border border-amber-400/30 bg-[#1B1F28] px-2 py-1 text-xs md:flex">
             <span className="text-[#F2EFE9]">Reset?</span>
             <button
               type="button"
@@ -1030,7 +1124,7 @@ function KnowledgeGraphCanvasInner({
             onClick={handleResetClick}
             aria-label="Reset exploration"
             title="Reset exploration"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] lg:h-8 lg:w-8"
+            className="hidden h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] md:inline-flex lg:h-8 lg:w-8"
           >
             <RotateCcw className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
           </button>
@@ -1043,7 +1137,7 @@ function KnowledgeGraphCanvasInner({
             aria-pressed={isFullscreen}
             aria-label={isFullscreen ? 'Exit full-screen graph' : 'Enter full-screen graph'}
             title={isFullscreen ? 'Exit full-screen graph' : 'Full-screen graph'}
-            className={`inline-flex h-11 w-11 items-center justify-center rounded-lg transition-colors lg:h-8 lg:w-8 ${
+            className={`hidden h-11 w-11 items-center justify-center rounded-lg transition-colors md:inline-flex lg:h-8 lg:w-8 ${
               isFullscreen
                 ? 'bg-[#8B7CF6]/20 text-[#C4B5FD]'
                 : 'text-[#9CA3AF] hover:bg-[#1F242E] hover:text-[#F2EFE9]'
@@ -1055,6 +1149,147 @@ function KnowledgeGraphCanvasInner({
               <Expand className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
             )}
           </button>
+        )}
+
+        {/* Mobile secondary graph controls menu (< 768 px) */}
+        <button
+          type="button"
+          onClick={() => {
+            setMoreMenuOpen((prev) => !prev);
+            setConfirmResetOpen(false);
+          }}
+          aria-expanded={moreMenuOpen}
+          aria-haspopup="menu"
+          aria-label="More graph controls"
+          title="More graph controls"
+          className={`inline-flex h-11 w-11 items-center justify-center rounded-lg transition-colors md:hidden ${
+            moreMenuOpen
+              ? 'bg-[#21242C] text-[#F2EFE9]'
+              : 'text-[#9CA3AF] hover:bg-[#1F242E] hover:text-[#F2EFE9]'
+          }`}
+        >
+          <MoreHorizontal className="h-4 w-4" />
+        </button>
+
+        {moreMenuOpen && (
+          <div
+            role="menu"
+            aria-label="More graph controls"
+            className="absolute bottom-full left-0 z-30 mb-2 w-52 rounded-xl border border-white/[0.1] bg-[#15181E] p-1.5 shadow-xl md:hidden"
+          >
+            <div className="px-3 py-1 text-[11px] font-medium text-[#9CA3AF]">
+              Zoom: {zoomPercent}%
+            </div>
+            {onToggleFocusMode && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onToggleFocusMode();
+                  setMoreMenuOpen(false);
+                }}
+                className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-[#F2EFE9] hover:bg-[#1E232D]"
+              >
+                <Focus className="h-4 w-4 text-[#A78BFA]" />
+                {focusMode ? 'View full network' : 'Focus Mode'}
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                handleFitView();
+                setMoreMenuOpen(false);
+              }}
+              className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-[#F2EFE9] hover:bg-[#1E232D]"
+            >
+              <Maximize2 className="h-4 w-4 text-[#38BDF8]" />
+              Fit graph
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                handleReturnToRoot();
+                setMoreMenuOpen(false);
+              }}
+              className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-[#F2EFE9] hover:bg-[#1E232D]"
+            >
+              <Home className="h-4 w-4 text-[#9CA3AF]" />
+              Return to root
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                handleReorganizeGraph();
+                setMoreMenuOpen(false);
+              }}
+              className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-[#F2EFE9] hover:bg-[#1E232D]"
+            >
+              <Network className="h-4 w-4 text-[#9CA3AF]" />
+              Reset layout
+            </button>
+            {onToggleFullscreen && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onToggleFullscreen();
+                  setMoreMenuOpen(false);
+                }}
+                className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-[#F2EFE9] hover:bg-[#1E232D]"
+              >
+                {isFullscreen ? (
+                  <Shrink className="h-4 w-4 text-[#A78BFA]" />
+                ) : (
+                  <Expand className="h-4 w-4 text-[#A78BFA]" />
+                )}
+                {isFullscreen ? 'Exit full screen' : 'Full screen'}
+              </button>
+            )}
+            {confirmResetOpen ? (
+              <div className="mt-1 flex items-center justify-between gap-1 rounded-lg border border-amber-400/30 bg-[#1B1F28] px-3 py-1.5 text-xs">
+                <span className="text-[#F2EFE9]">Reset?</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      executeReset();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="min-h-9 rounded bg-amber-400/20 px-2.5 font-medium text-amber-200"
+                  >
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetOpen(false)}
+                    className="min-h-9 rounded px-2.5 text-[#9CA3AF]"
+                  >
+                    No
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  if (expandedNodeIds.length > 0) {
+                    setConfirmResetOpen(true);
+                  } else {
+                    executeReset();
+                    setMoreMenuOpen(false);
+                  }
+                }}
+                className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-amber-200 hover:bg-[#1E232D]"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Reset exploration
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>

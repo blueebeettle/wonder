@@ -31,7 +31,7 @@ export const TopicGraphEdge = memo(function TopicGraphEdge({
 }: EdgeProps<Edge<RelationshipEdgeData>>) {
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
-  const { zoomBand, hoveredEdgeId } = useContext(GraphViewContext);
+  const { zoomBand, hoveredEdgeId, isCompact } = useContext(GraphViewContext);
   const [isLabelHovered, setIsLabelHovered] = useState(false);
   const [isLabelFocused, setIsLabelFocused] = useState(false);
 
@@ -146,6 +146,7 @@ export const TopicGraphEdge = memo(function TopicGraphEdge({
     isHovered: isLabelHovered || hoveredEdgeId === id,
     isFocused: isLabelFocused,
     isPlaceholder: Boolean(data?.isSpoilerHidden),
+    isCompact,
   });
 
   return (

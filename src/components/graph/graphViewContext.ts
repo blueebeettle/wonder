@@ -9,9 +9,11 @@ import type { ZoomBand } from '../../utils/zoomLabelPolicy';
 export interface GraphViewState {
   zoomBand: ZoomBand;
   hoveredEdgeId: string | null;
+  isCompact: boolean;
 }
 
 export const GraphViewContext = createContext<GraphViewState>({
   zoomBand: 'high',
   hoveredEdgeId: null,
+  isCompact: false,
 });
