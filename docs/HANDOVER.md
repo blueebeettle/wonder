@@ -2,12 +2,12 @@
 
 ## 1. Repository & Git Status
 - **Branch**: `main`
-- **Latest commit**: `3cf52c1` (`feat: mobile navigation and Journey view (Stage 3F.1-3F.2)`). `HEAD` equals `origin/main`. Earlier commits: `d218b8a` (Stage 3E + spoiler-safe Structured Knowledge), `10bde87` (Audit Batch 2 + Browser QA corrections), `57d8d88`, `b42a6c3`, `7269489`.
-- **Working tree status**: **Uncommitted changes present** — Stage 3F.3–3F.4 and Stage 3G.1–3G.2 (touch-friendly graph, mobile stabilization, exploration continuity, and performance recovery) are implemented and verified, but **nothing from them has been committed or pushed**. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
-- **Stage 3F.3–3G.2 — new files**: `src/utils/graphFocus.ts`, `src/components/graph/RelationshipEvidence.tsx`, `src/contexts/ExplorationSessionContext.tsx`, `src/hooks/useExplorationSession.ts`, `tests/touchGraphAndFocus.test.ts`, `tests/explorationContinuity.test.ts`.
-- **Stage 3F.3–3G.2 — modified files**: `src/App.tsx`, `src/components/graph/KnowledgeGraphCanvas.tsx`, `src/components/graph/TopicGraphNode.tsx`, `src/components/graph/TopicGraphEdge.tsx`, `src/components/graph/TopicInfoPanel.tsx`, `src/components/ExplorationViewSwitch.tsx`, `src/components/journey/JourneyView.tsx`, `src/services/knowledge/journeyModel.ts`, `src/pages/ExplorePage.tsx`, `CLAUDE.md`, and `docs/*.md`.
+- **Latest commit**: `d2f287b` (`feat: touch-friendly graph, exploration continuity, and mobile performance`). `HEAD` equals `origin/main`. Earlier commits: `3cf52c1` (Stage 3F.1–3F.2), `d218b8a` (Stage 3E + spoiler-safe Structured Knowledge), `10bde87` (Audit Batch 2 + Browser QA corrections).
+- **Working tree status**: **Uncommitted changes present** — Stage 3G.3 & 3G.4 (mobile UX simplification, Journey redesign, deterministic relationship presentation, and continuity edge-case hardening) are implemented and verified, but **nothing from Stage 3G.3–3G.4 has been committed or pushed**. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
+- **Stage 3G.3–3G.4 — new files**: `src/services/knowledge/relationshipPresentation.ts`, `tests/relationshipPresentation.test.ts`.
+- **Stage 3G.3–3G.4 — modified files**: `src/components/BrandMark.tsx`, `src/components/Sidebar.tsx`, `src/layouts/AppLayout.tsx`, `src/pages/ExplorePage.tsx`, `src/services/knowledge/journeyModel.ts`, `src/components/journey/JourneyView.tsx`, `tests/journeyView.test.ts`, `tests/touchGraphAndFocus.test.ts`, `tests/explorationContinuity.test.ts`, `CLAUDE.md`, and `docs/*.md`.
 - **Untracked tooling directory**: `.claude/` (dev-server entry `launch.json` used only to run the browser verification pane). **Never commit it**; it is not part of the product.
-- **Latest completed stage**: **Stage 3G.1 & 3G.2 — Exploration Continuity and Performance Recovery** (implemented, uncommitted, awaiting owner review & physical-device re-test). Stage 3F.1–3F.2 is committed as `3cf52c1`.
+- **Latest completed stage**: **Stage 3G.3 & 3G.4 — Mobile UX Simplification and Relationship Presentation** (implemented, uncommitted, awaiting owner review & physical-device re-test). Stage 3F.3–3G.2 is committed as `d2f287b`.
 - **Immediate next task**: owner review → physical-device re-test → commit decision (see [PENDING_TASKS.md](PENDING_TASKS.md)). Do not start a new stage unprompted.
 
 ---
@@ -29,7 +29,7 @@
 - **Dev server**: `npm run dev` (default `http://localhost:5173`)
 - **Build**: `npm run build` (`tsc -b && vite build`)
 - **Lint**: `npm run lint` (`oxlint`)
-- **All unit/component regression tests** (19 files, 343 tests):
+- **All unit/component regression tests** (19 files, 349 tests):
   ```powershell
   node --test tests/*.test.ts
   ```
@@ -38,7 +38,16 @@
 ---
 
 ## 4. Latest Recorded Verification Results
-### Stage 3G.1 & 3G.2 — Exploration Continuity & Performance Recovery
+### Stage 3G.3 & 3G.4 — Mobile UX Simplification & Relationship Presentation
+**Automated** (run after the final code edit): `node --test tests/*.test.ts` — **349 tests, 349 pass, 0 fail** (343 baseline + 6 in `tests/relationshipPresentation.test.ts`). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
+
+**Real browser** (`http://localhost:4173` production preview, emulated viewports `1366×900`, `768×1024`, `375×812`, `320×640` — **not** a physical device):
+- **Mobile header & fold (`375×812`)**: Mobile `<header>` reduced `56 px → 48 px` (no tagline, quick Search + compact secondary menu with `Challenges` and `New topic search`); exploration top bar `70 px → 62 px` (no duplicate title or curated-topic chip strip on `< 768 px`). Vertical distance from `main` top to first connected-topic card dropped `843.08 px → 504.42 px` on `Black Holes` (visible above `main.bottom` = `755.33 px`) and `1144.21 px → 748.67 px` on `Alan Turing`.
+- **Journey redesign & relationship presentation**: `Read full summary` / `Show less` toggle verified on `Alan Turing`; contextual groups (`Education and background`, `Contributions and achievements`, `Organizations`, `Structure and components`, `Broader concepts`, etc.) and forward/inverse sentences (`Alan Turing was a member of Royal Society of London (start time: 1951-03-15).` / `Includes member`) verified; each card renders **1** consolidated `Sources & evidence` disclosure with full Wikidata P-codes, statement IDs, qualifiers, references, and source links.
+- **Multi-topic & viewport coverage**: `Ancient Egypt` (`768×1024` Graph & Journey), `Marie Curie` (`1366×900` dynamic retrieval), and `One Piece` (`320×640`, `Cautious` `12` hidden cards in `Protected topics` with `0` `Sources & evidence` disclosures and `Reveal` reducing to `11`) all passed with `0` horizontal overflow and `0` console errors.
+- **Continuity edge cases (`375×812`)**: `/explore?topic=black-holes → /profile → Browser Back` resumed `Black Holes`; interrupting `/explore?q=Marie%20Curie&mode=real-world` via `Home` mid-load and returning to `Explore` cleanly resolved `Marie Curie` (`8` connected topics).
+
+### Stage 3G.1 & 3G.2 — Exploration Continuity & Performance Recovery (committed as `d2f287b`)
 **Automated** (run after the final code edit): `node --test tests/*.test.ts` — **343 tests, 343 pass, 0 fail** (341 baseline + 2 in `tests/explorationContinuity.test.ts`). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
 
 **Real browser** (`http://localhost:4173` production preview vs `http://localhost:5173` dev, `375×812` emulated viewport — **not** a physical Android device):

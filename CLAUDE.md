@@ -24,7 +24,7 @@
 - `src/components/graph/` — `KnowledgeGraphCanvas.tsx`, `TopicGraphNode.tsx`, `TopicGraphEdge.tsx`, `TopicInfoPanel.tsx`
 - `src/components/TopicLookupRecovery.tsx` — Failed-lookup recovery screen (Edit search primary; Retry only for temporary failures)
 - `src/components/MobileBottomNav.tsx`, `navItems.ts`, `ExplorationViewSwitch.tsx`, `src/components/journey/JourneyView.tsx` — mobile bottom navigation, the Graph/Journey switch and the Journey view (Stage 3F). Shared with the graph panel: `graph/SourceAttribution.tsx`, `graph/TopicDetailParts.tsx`, `graph/RelationshipEvidence.tsx`, `graph/modeBadge.ts`
-- `src/hooks/useExplorationView.ts`, `useExplorationSession.ts`, `src/contexts/ExplorationSessionContext.tsx`, `src/utils/explorationView.ts`, `src/utils/journeyTrail.ts`, `src/utils/graphFocus.ts`, `src/services/knowledge/journeyModel.ts`, `topicPresentation.ts` — view preference, in-app session continuity, Journey trail, Focus Mode, Journey data model and the shared topic-presentation rules (pure and unit-tested)
+- `src/hooks/useExplorationView.ts`, `useExplorationSession.ts`, `src/contexts/ExplorationSessionContext.tsx`, `src/utils/explorationView.ts`, `src/utils/journeyTrail.ts`, `src/utils/graphFocus.ts`, `src/services/knowledge/journeyModel.ts`, `relationshipPresentation.ts`, `topicPresentation.ts` — view preference, in-app session continuity, Journey trail, Focus Mode, Journey data model, deterministic relationship presentation/grouping, and shared topic-presentation rules (pure and unit-tested)
 - `src/services/knowledge/` — Unified knowledge engine (providers, resolver, classifier, relationship extractor, merger, filters, spoiler policy, lore validator)
 - `src/data/` — Curated seed topics (`topics.ts`), curated graphs (`graphs.ts`), bundled lore packs (`lorePacks/onePiecePack.ts`, `lorePacks/greekMythologyPack.ts`)
 - `src/utils/` — `elkLayout.ts` (initial radial layout), `incrementalLayout.ts` (branch expansion & collision avoidance), `edgeRouting.ts` (node-aware edge/label geometry), `zoomLabelPolicy.ts` (semantic zoom), `graphAccessibility.ts` (spoiler-safe aria-labels)
@@ -42,7 +42,7 @@
 - **Spoiler Protection**: Enforce `shouldHideSpoiler` (`cautious`, `balanced`, `unrestricted`) consistently across search suggestions (titles for explicit spoilers, thumbnails, descriptions), central/connected/expanded nodes, `Connected in Graph`, edges, tooltips, and `aria-label`s. Never downgrade `contains-spoilers` / `explicitly-marked` to `unknown`.
 - **Exploration Views (Graph / Journey)**: `ExploreWorkspace` is the single owner of exploration state; Graph and Journey are two presentations of it. They share nodes/edges, selection, expansion state and in-flight requests, filters, spoiler policy and reveals, lazy details and cached-knowledge freshness. Journey owns no knowledge state and makes no requests: its data comes from `journeyModel.ts` (built on `buildConnectedEntries`, the filtered graph and the hidden-id sets) and `resolveTopicPresentation` (shared with the info panel). The canvas is mounted the first time Graph is shown and afterwards only parked (`invisible` + `inert` + `aria-hidden`), never unmounted by a switch, so node positions and the camera survive. Default: Journey below 768px, Graph at 768px and up; an explicit choice is stored per viewport class under `wonder.explorationView` (validated, versioned; no existing key changed).
 - **Design System ("Quiet Exploration")**: Charcoal backgrounds (`#101114`, `#12151B`, `#14171D`), surface `#191B21`, warm off-white text `#F0EFEA`/`#F2EFE9`, muted secondary `#999BA5`/`#9CA3AF`, violet `#A78BFA`/`#8B7CF6` and cyan `#67D9E8`/`#38BDF8` accents, restrained borders, no loud gradients or AI-dashboard clutter.
-- **Testing**: Run `node --test tests/*.test.ts`, `npm run build`, and `npm run lint` after edits (343 tests in 18 files at Stage 3G.2). Never claim tests passed unless actually executed after your final edit.
+- **Testing**: Run `node --test tests/*.test.ts`, `npm run build`, and `npm run lint` after edits (349 tests in 19 files at Stage 3G.4). Never claim tests passed unless actually executed after your final edit.
 
 ---
 
@@ -56,8 +56,8 @@
 ---
 
 ## Current Status & Documentation
-- **Latest completed stage**: **Stage 3G.1 & 3G.2 — Exploration Continuity and Performance Recovery** (implemented and verified, uncommitted on `main`, awaiting owner review & physical-device re-test). Stage 3F.1–3F.2 is committed as `3cf52c1`, Stage 3E as `d218b8a`, and Audit Batch 2 + Browser QA Corrections as `10bde87`.
-- **Immediate next task**: owner review / physical-device re-test / commit decision for Stage 3F.3–3G.2 (see [docs/PENDING_TASKS.md](docs/PENDING_TASKS.md)); mobile visual redesign (Stage 3G.3) or Stage 4.1 per owner direction. Do not start a new stage unprompted.
+- **Latest completed stage**: **Stage 3G.3 & 3G.4 — Mobile UX Simplification and Relationship Presentation** (implemented and verified, uncommitted on `main`, awaiting owner review & physical-device re-test). Stage 3F.3–3G.2 is committed as `d2f287b`, Stage 3F.1–3F.2 as `3cf52c1`, Stage 3E as `d218b8a`, and Audit Batch 2 + Browser QA Corrections as `10bde87`.
+- **Immediate next task**: owner review / physical-device re-test / commit decision for Stage 3G.3–3G.4 (see [docs/PENDING_TASKS.md](docs/PENDING_TASKS.md)); then Stage 4.1 per [docs/ROADMAP.md](docs/ROADMAP.md). Do not start a new stage unprompted.
 - **Detailed docs**:
   - [docs/HANDOVER.md](docs/HANDOVER.md) — Git state, setup, and recommended first actions
   - [docs/PENDING_TASKS.md](docs/PENDING_TASKS.md) — QA correction status, behaviour changes, and known limitations

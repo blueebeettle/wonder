@@ -355,7 +355,7 @@ test('UI: TopicInfoPanel supports collapsed/expanded mobile bottom sheet and Jou
         onClearFilters: () => {},
       })
     );
-    assert.match(journeyHtml, /Evidence/);
+    assert.match(journeyHtml, /Sources &amp; evidence/);
     assert.match(journeyHtml, /Event Horizon/);
   } finally {
     await vite.close();

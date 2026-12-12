@@ -796,7 +796,7 @@ test('UI: grouped claims are counted on the card without hiding any of them', as
   ];
   const html = await renderJourney(derive({ nodes, edges, policy: 'unrestricted' }));
   assert.ok(html.includes('The Author'));
-  assert.match(html, /· 2 claims/);
+  assert.match(html, /Sources &amp; evidence \(2\)/);
   assert.ok(html.includes('Connected topics (1)'));
 });
 

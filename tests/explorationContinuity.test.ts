@@ -178,4 +178,8 @@ test('Structural guards: App wraps Routes in ExplorationSessionProvider and canv
     'utf8'
   );
   assert.match(edgeSrc, /memo\(function TopicGraphEdge/);
+
+  const exploreSrc = readFileSync('src/pages/ExplorePage.tsx', 'utf8');
+  assert.match(exploreSrc, /status === 'loading' \? 'unexpanded' : status/);
+  assert.match(exploreSrc, /active\.search === searchParams\.toString\(\)/);
 });

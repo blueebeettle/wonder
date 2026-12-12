@@ -17,10 +17,18 @@ import type {
   NodeExpansionStatus,
 } from '../../types/graph.ts';
 import type { WikidataPanelState } from '../../types/explore.ts';
-import type { SpoilerPolicy } from '../../types/knowledge.ts';
+import type {
+  EntityClassification,
+  ExplorationPerspective,
+  SpoilerPolicy,
+} from '../../types/knowledge.ts';
 import { buildConnectedEntries } from './graphFilters.ts';
 import { describeIncompleteness } from './knowledgeFreshness.ts';
 import { getRelationshipEvidence } from './relationshipGrouping.ts';
+import {
+  presentRelationship,
+  type PresentedRelationship,
+} from './relationshipPresentation.ts';
 import { selectSpoilerSafeSummary } from './spoilerPolicy.ts';
 
 export const HIDDEN_TOPIC_TITLE = 'Spoiler hidden topic';
@@ -33,6 +41,10 @@ export interface JourneyRelation {
   label: string;
   /** From the current topic's side: `outgoing` (this topic → other) or `incoming` (other → this topic). */
   direction: 'outgoing' | 'incoming';
+  propertyId?: string;
+  perspective?: Exclude<ExplorationPerspective, 'all'>;
+  continuity?: string;
+  presentation: PresentedRelationship;
   /** How many original claims stand behind this relationship (grouped claims keep all of them). */
   evidenceCount: number;
   /** Original claims backing this relationship; empty while spoiler-hidden so nothing can leak. */
@@ -51,6 +63,7 @@ export interface JourneyConnection {
   topicHidden: boolean;
   /** Null while the topic is hidden. */
   category: string | null;
+  targetClassification?: EntityClassification;
   /** A short, spoiler-safe snippet; null while the topic is hidden or has none. */
   snippet: string | null;
   /** Whether the topic has already had its connections explored. */
@@ -85,6 +98,11 @@ export function buildJourneyConnections(params: {
   } = params;
 
   const edgesById = new Map(visibleEdges.map((edge) => [edge.id, edge]));
+  const sourceNode = visibleNodes.find((n) => n.id === topicId);
+  const sourceHidden = hiddenNodeIds.has(topicId);
+  const sourceTitle = sourceHidden
+    ? HIDDEN_TOPIC_TITLE
+    : (sourceNode?.title ?? topicId);
   const cards = new Map<string, JourneyConnection>();
 
   for (const { node, relation, edgeId } of buildConnectedEntries(
@@ -95,7 +113,8 @@ export function buildJourneyConnections(params: {
     const edge = edgesById.get(edgeId);
     const topicHidden = hiddenNodeIds.has(node.id);
     // A relationship is also protected when either of its ends is.
-    const relationHidden = hiddenEdgeIds.has(edgeId) || topicHidden;
+    const relationHidden =
+      hiddenEdgeIds.has(edgeId) || topicHidden || sourceHidden;
 
     let card = cards.get(node.id);
     if (!card) {
@@ -104,6 +123,7 @@ export function buildJourneyConnections(params: {
         title: topicHidden ? HIDDEN_TOPIC_TITLE : node.title,
         topicHidden,
         category: topicHidden ? null : node.category,
+        targetClassification: topicHidden ? undefined : node.classification,
         snippet: topicHidden
           ? null
           : selectSpoilerSafeSummary({
@@ -120,10 +140,26 @@ export function buildJourneyConnections(params: {
       cards.set(node.id, card);
     }
 
+    const direction = edge?.source === topicId ? 'outgoing' : 'incoming';
+    const safeLabel = relationHidden ? HIDDEN_RELATIONSHIP_LABEL : relation;
+    const presentation = presentRelationship({
+      sourceTitle,
+      targetTitle: card.title,
+      relationLabel: safeLabel,
+      direction,
+      propertyId: relationHidden ? undefined : edge?.propertyId,
+      qualifiers: relationHidden ? undefined : edge?.qualifiers,
+      isHidden: relationHidden,
+    });
+
     card.relations.push({
       edgeId,
-      label: relationHidden ? HIDDEN_RELATIONSHIP_LABEL : relation,
-      direction: edge?.source === topicId ? 'outgoing' : 'incoming',
+      label: safeLabel,
+      direction,
+      propertyId: relationHidden ? undefined : edge?.propertyId,
+      perspective: relationHidden ? undefined : edge?.perspective,
+      continuity: relationHidden ? undefined : edge?.continuity,
+      presentation,
       evidenceCount: edge?.groupedEdges?.length ?? 1,
       claims: relationHidden || !edge ? [] : getRelationshipEvidence(edge),
       hidden: relationHidden,

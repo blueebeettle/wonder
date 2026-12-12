@@ -1,11 +1,20 @@
 interface BrandMarkProps {
   collapsed?: boolean;
+  /** Compact mode hides the tagline (used in the narrow mobile header). */
+  compact?: boolean;
 }
 
-export function BrandMark({ collapsed = false }: BrandMarkProps) {
+export function BrandMark({
+  collapsed = false,
+  compact = false,
+}: BrandMarkProps) {
   return (
-    <div className="flex items-center gap-3 select-none">
-      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#191B21] text-[#F0EFEA]">
+    <div className="flex items-center gap-2.5 select-none">
+      <div
+        className={`relative flex shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#191B21] text-[#F0EFEA] ${
+          compact ? 'h-8 w-8' : 'h-9 w-9'
+        }`}
+      >
         <svg
           width="22"
           height="22"
@@ -46,9 +55,11 @@ export function BrandMark({ collapsed = false }: BrandMarkProps) {
           <span className="text-[15px] font-semibold lowercase tracking-tight text-[#F0EFEA]">
             wonder
           </span>
-          <span className="text-[11px] text-[#999BA5]">
-            Follow your curiosity.
-          </span>
+          {!compact && (
+            <span className="text-[11px] text-[#999BA5]">
+              Follow your curiosity.
+            </span>
+          )}
         </div>
       )}
     </div>

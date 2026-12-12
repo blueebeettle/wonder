@@ -20,6 +20,7 @@ import {
   describeJourneyConnections,
   HIDDEN_TOPIC_TITLE,
 } from '../../services/knowledge/journeyModel';
+import { groupJourneyConnections } from '../../services/knowledge/relationshipPresentation';
 import {
   SPOILER_DISCLAIMER,
 } from '../../services/knowledge/spoilerPolicy';
@@ -132,7 +133,12 @@ export function JourneyView({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const crumbsRef = useRef<HTMLOListElement>(null);
   const isFirstTopicRef = useRef(true);
-  const [openEvidenceKey, setOpenEvidenceKey] = useState<string | null>(null);
+  const [openEvidenceCardId, setOpenEvidenceCardId] = useState<string | null>(
+    null
+  );
+  const [fullSummaryTopicId, setFullSummaryTopicId] = useState<string | null>(
+    null
+  );
 
   const currentId = topic?.id ?? '';
   const topicHidden = hiddenSpoilerNodeIds.has(currentId);
@@ -211,7 +217,59 @@ export function JourneyView({
     canExpand,
   });
 
-  if (!topic) {
+  const presentation = useMemo(
+    () =>
+      topic
+        ? resolveTopicPresentation({
+            selectedNode: topic,
+            knowledgeTopic,
+            wikidataState,
+            lazyNodeDetails,
+            spoilerPolicy,
+            isFictionalContext,
+          })
+        : null,
+    [
+      topic,
+      knowledgeTopic,
+      wikidataState,
+      lazyNodeDetails,
+      spoilerPolicy,
+      isFictionalContext,
+    ]
+  );
+
+  const groupedConnections = useMemo(
+    () =>
+      groupJourneyConnections({
+        connections,
+        sourceClassification:
+          topic?.classification ?? presentation?.enrichment?.classification,
+        sourceCategory: topic?.category,
+        isFictionalContext,
+      }),
+    [
+      connections,
+      topic?.classification,
+      presentation?.enrichment?.classification,
+      topic?.category,
+      isFictionalContext,
+    ]
+  );
+
+  const summaryText = presentation?.summary.text ?? '';
+  const isFullSummaryOpen = fullSummaryTopicId === currentId;
+  const SUMMARY_PREVIEW_LIMIT = 145;
+  const isSummaryTruncated = summaryText.length > SUMMARY_PREVIEW_LIMIT;
+  const visibleSummaryText = useMemo(() => {
+    if (!isSummaryTruncated || isFullSummaryOpen) return summaryText;
+    const slice = summaryText.slice(0, SUMMARY_PREVIEW_LIMIT);
+    const lastSpace = slice.lastIndexOf(' ');
+    const cut = lastSpace > 80 ? slice.slice(0, lastSpace) : slice;
+    return `${cut.trimEnd()}…`;
+  }, [summaryText, isSummaryTruncated, isFullSummaryOpen]);
+
+  if (!topic || !presentation) {
     return (
       <section
         aria-label="Journey"
@@ -222,15 +280,6 @@ export function JourneyView({
       </section>
     );
   }
-
-  const presentation = resolveTopicPresentation({
-    selectedNode: topic,
-    knowledgeTopic,
-    wikidataState,
-    lazyNodeDetails,
-    spoilerPolicy,
-    isFictionalContext,
-  });
   const modeBadge = getModeBadge(
     presentation.effectiveMode,
     presentation.enrichment?.classificationLabel
@@ -335,11 +384,11 @@ export function JourneyView({
           </div>
         </div>
 
-        <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-5 sm:px-6 sm:py-6">
+        <div className="mx-auto w-full max-w-3xl space-y-3 px-3.5 py-3 sm:space-y-4 sm:px-6 sm:py-5">
           <header>
             <div className="flex flex-wrap items-center gap-2">
               {topicHidden ? (
-                <span className="text-[11px] font-medium uppercase tracking-wider text-[#999BA5]">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-[#9CA3AF]">
                   Hidden
                 </span>
               ) : (
@@ -358,15 +407,15 @@ export function JourneyView({
             <h2
               ref={headingRef}
               tabIndex={-1}
-              className={`font-editorial mt-1.5 break-words text-3xl font-normal leading-tight outline-none sm:text-4xl ${
-                topicHidden ? 'italic text-[#999BA5]' : 'text-[#F2EFE9]'
+              className={`font-editorial mt-1 break-words text-2xl font-normal leading-tight outline-none sm:text-3xl ${
+                topicHidden ? 'italic text-[#9CA3AF]' : 'text-[#F2EFE9]'
               }`}
             >
               {titleText}
             </h2>
             <p
               data-journey-count="discovered"
-              className="mt-2 text-xs text-[#6B7280]"
+              className="mt-1 text-xs text-[#9CA3AF]"
             >
               {discoveredLabel}
               {shownNote}
@@ -404,7 +453,7 @@ export function JourneyView({
                 <TopicThumbnail
                   thumbnail={presentation.thumbnail}
                   alt={topic.title}
-                  imageClassName="max-h-56"
+                  imageClassName="max-h-32 sm:max-h-48"
                 />
               )}
 
@@ -414,11 +463,27 @@ export function JourneyView({
                   onRetry={onRetryDetails}
                 />
               )}
-              <p className="text-[15px] leading-relaxed text-[#C4C6CE]">
-                {presentation.summary.text}
-              </p>
+              <div>
+                <p className="text-sm leading-relaxed text-[#D1D5DB] sm:text-[15px]">
+                  {visibleSummaryText}
+                </p>
+                {isSummaryTruncated && (
+                  <button
+                    type="button"
+                    aria-expanded={isFullSummaryOpen}
+                    onClick={() =>
+                      setFullSummaryTopicId((prev) =>
+                        prev === currentId ? null : currentId
+                      )
+                    }
+                    className="mt-1 inline-flex min-h-11 items-center text-xs font-medium text-[#7DD3FC] hover:underline md:min-h-7"
+                  >
+                    {isFullSummaryOpen ? 'Show less' : 'Read full summary'}
+                  </button>
+                )}
+              </div>
               {presentation.summary.isReviewedSubstitute && (
-                <p className="text-[11px] leading-relaxed text-[#6B7280]">
+                <p className="text-[11px] leading-relaxed text-[#9CA3AF]">
                   Showing the reviewed summary because Cautious mode only
                   displays text that has been reviewed for spoilers. Switch to
                   Balanced to read the live Wikipedia summary.
@@ -471,8 +536,8 @@ export function JourneyView({
 
           {/* Connections */}
           {!topicHidden && (
-            <section aria-label="Connected topics" className="border-t border-white/[0.07] pt-5">
-              <h3 className="text-xs font-medium uppercase tracking-wider text-[#6B7280]">
+            <section aria-label="Connected topics" className="border-t border-white/[0.07] pt-3.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF]">
                 Connected topics ({connections.length})
               </h3>
 
@@ -520,172 +585,192 @@ export function JourneyView({
                 </button>
               )}
 
-              {connections.length > 0 && (
-                <ul className="mt-3 space-y-2">
-                  {connections.map((c) => {
-                    const anyHidden = c.topicHidden || c.revealIds.length > 0;
-                    const inspectableRelations = c.topicHidden
-                      ? []
-                      : c.relations.filter(
-                          (r) => !r.hidden && r.claims.length > 0
-                        );
-                    return (
-                      <li
-                        key={c.nodeId}
-                        data-spoiler-hidden={anyHidden ? 'true' : undefined}
-                        className="rounded-xl border border-white/[0.08] bg-[#1A1E26] transition-colors hover:border-[#8B7CF6]/40"
-                      >
-                        <div className="flex items-stretch gap-2">
-                          <button
-                            type="button"
-                            onClick={() => onSelectTopic(c.nodeId)}
-                            aria-label={
-                              c.topicHidden
-                                ? 'Open protected topic'
-                                : `Open ${c.title}: ${c.relations
-                                    .map((r) => r.label)
-                                    .join('; ')}`
-                            }
-                            className="min-h-14 min-w-0 flex-1 rounded-xl px-3.5 py-3 text-left transition-colors hover:bg-[#212631] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#8B7CF6]"
-                          >
-                            <span className="flex items-center justify-between gap-2">
-                              <span
-                                className={`block truncate text-sm font-medium ${
-                                  c.topicHidden
-                                    ? 'italic text-[#999BA5]'
-                                    : 'text-[#F2EFE9]'
-                                }`}
-                              >
-                                {c.title}
-                              </span>
-                              {c.isExplored && !c.topicHidden && (
-                                <span className="shrink-0 rounded-full bg-[#38BDF8]/10 px-2 py-0.5 text-[10px] text-[#7DD3FC]">
-                                  Explored
-                                </span>
-                              )}
-                            </span>
-                            <span className="mt-1 block space-y-0.5">
-                              {c.relations.map((r) => {
-                                const DirectionIcon =
-                                  r.direction === 'outgoing'
-                                    ? ArrowUpRight
-                                    : ArrowDownLeft;
-                                return (
-                                  <span
-                                    key={r.edgeId}
-                                    className="flex items-center gap-1.5 text-xs text-[#9CA3AF]"
-                                  >
-                                    <DirectionIcon
-                                      className="h-3 w-3 shrink-0 text-[#8B7CF6]"
+              {groupedConnections.length > 0 && (
+                <div className="mt-3 space-y-4">
+                  {groupedConnections.map((group) => (
+                    <div key={group.id} data-connection-group={group.id}>
+                      <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
+                        {group.label}
+                      </h4>
+                      <ul className="space-y-2">
+                        {group.cards.map((c) => {
+                          const anyHidden =
+                            c.topicHidden || c.revealIds.length > 0;
+                          const allCardClaims = c.topicHidden
+                            ? []
+                            : c.relations
+                                .filter((r) => !r.hidden)
+                                .flatMap((r) => r.claims);
+                          const cardEvidenceKey = `${currentId}::${c.nodeId}`;
+                          const isEvidenceOpen =
+                            openEvidenceCardId === cardEvidenceKey;
+                          const panelId = `journey-evidence-${c.nodeId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+
+                          return (
+                            <li
+                              key={c.nodeId}
+                              data-spoiler-hidden={anyHidden ? 'true' : undefined}
+                              className="rounded-xl border border-white/[0.08] bg-[#1A1E26] transition-colors hover:border-[#8B7CF6]/40"
+                            >
+                              <div className="flex items-stretch gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectTopic(c.nodeId)}
+                                  aria-label={
+                                    c.topicHidden
+                                      ? 'Open protected topic'
+                                      : `Open ${c.title}: ${c.relations
+                                          .map((r) => r.presentation.label)
+                                          .join('; ')}`
+                                  }
+                                  className="min-h-14 min-w-0 flex-1 rounded-xl px-3.5 py-3 text-left transition-colors hover:bg-[#212631] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#8B7CF6]"
+                                >
+                                  <span className="flex items-center justify-between gap-2">
+                                    <span className="flex min-w-0 items-center gap-2">
+                                      <span
+                                        className={`block truncate text-[15px] font-semibold ${
+                                          c.topicHidden
+                                            ? 'italic text-[#9CA3AF]'
+                                            : 'text-[#F2EFE9]'
+                                        }`}
+                                      >
+                                        {c.title}
+                                      </span>
+                                      {c.isExplored && !c.topicHidden && (
+                                        <span className="shrink-0 rounded-full bg-[#38BDF8]/10 px-2 py-0.5 text-[10px] text-[#7DD3FC]">
+                                          Explored
+                                        </span>
+                                      )}
+                                    </span>
+                                    <ChevronRight
+                                      className="h-4 w-4 shrink-0 text-[#9CA3AF]"
                                       aria-hidden="true"
                                     />
-                                    <span className="truncate">{r.label}</span>
-                                    {!r.hidden && r.evidenceCount > 1 && (
-                                      <span className="shrink-0 text-[#6B7280]">
-                                        · {r.evidenceCount} claims
-                                      </span>
-                                    )}
-                                    <span className="sr-only">
-                                      {r.direction === 'outgoing'
-                                        ? 'from this topic'
-                                        : 'pointing to this topic'}
-                                    </span>
                                   </span>
-                                );
-                              })}
-                            </span>
-                            {c.snippet && (
-                              <span className="mt-1.5 line-clamp-2 block text-xs leading-relaxed text-[#6B7280]">
-                                {c.snippet}
-                              </span>
-                            )}
-                            {c.category && (
-                              <span className="mt-1.5 block text-[10px] uppercase tracking-wider text-[#525866]">
-                                {c.category}
-                              </span>
-                            )}
-                          </button>
-                          {c.revealIds.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                c.revealIds.forEach((id) => onReveal(id))
-                              }
-                              aria-label="Reveal hidden connection"
-                              className="m-2 inline-flex min-h-11 shrink-0 items-center gap-1 self-center rounded-lg border border-amber-400/35 bg-amber-400/10 px-3 text-xs font-medium text-amber-200 hover:bg-amber-400/20"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                              Reveal
-                            </button>
-                          )}
-                        </div>
 
-                        {inspectableRelations.length > 0 && (
-                          <div className="border-t border-white/[0.06] px-3 py-1.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {inspectableRelations.map((r) => {
-                                const key = `${currentId}::${r.edgeId}`;
-                                const isOpen = openEvidenceKey === key;
-                                const panelId = `journey-evidence-${r.edgeId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-                                return (
+                                  <span className="mt-1 block space-y-1">
+                                    {c.relations.map((r) => {
+                                      const DirectionIcon =
+                                        r.direction === 'outgoing'
+                                          ? ArrowUpRight
+                                          : ArrowDownLeft;
+                                      if (r.hidden) {
+                                        return (
+                                          <span
+                                            key={r.edgeId}
+                                            className="flex items-center gap-1.5 text-xs italic text-[#9CA3AF]"
+                                          >
+                                            <DirectionIcon
+                                              className="h-3 w-3 shrink-0 text-[#8B7CF6]"
+                                              aria-hidden="true"
+                                            />
+                                            <span>{r.label}</span>
+                                          </span>
+                                        );
+                                      }
+                                      return (
+                                        <span
+                                          key={r.edgeId}
+                                          className="flex items-start gap-1.5 text-xs leading-snug text-[#D1D5DB]"
+                                        >
+                                          <DirectionIcon
+                                            className="mt-0.5 h-3 w-3 shrink-0 text-[#8B7CF6]"
+                                            aria-hidden="true"
+                                          />
+                                          <span>
+                                            {r.presentation.sentence ??
+                                              `${r.presentation.label}${
+                                                r.presentation.qualifierNote
+                                                  ? ` (${r.presentation.qualifierNote})`
+                                                  : ''
+                                              }`}
+                                          </span>
+                                          <span className="sr-only">
+                                            {r.direction === 'outgoing'
+                                              ? 'from this topic'
+                                              : 'pointing to this topic'}
+                                          </span>
+                                        </span>
+                                      );
+                                    })}
+                                  </span>
+
+                                  {c.snippet && (
+                                    <span className="mt-1.5 line-clamp-2 block text-xs leading-relaxed text-[#A1A6B3]">
+                                      {c.snippet}
+                                    </span>
+                                  )}
+                                  {c.category && (
+                                    <span className="mt-1.5 block text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+                                      {c.category}
+                                    </span>
+                                  )}
+                                </button>
+                                {c.revealIds.length > 0 && (
                                   <button
-                                    key={r.edgeId}
                                     type="button"
-                                    aria-expanded={isOpen}
+                                    onClick={() =>
+                                      c.revealIds.forEach((id) => onReveal(id))
+                                    }
+                                    aria-label="Reveal hidden connection"
+                                    className="m-2 inline-flex min-h-11 shrink-0 items-center gap-1 self-center rounded-lg border border-amber-400/35 bg-amber-400/10 px-3 text-xs font-medium text-amber-200 hover:bg-amber-400/20"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                    Reveal
+                                  </button>
+                                )}
+                              </div>
+
+                              {allCardClaims.length > 0 && (
+                                <div className="border-t border-white/[0.06] px-3 py-1">
+                                  <button
+                                    type="button"
+                                    aria-expanded={isEvidenceOpen}
                                     aria-controls={panelId}
                                     onClick={() =>
-                                      setOpenEvidenceKey((prev) =>
-                                        prev === key ? null : key
+                                      setOpenEvidenceCardId((prev) =>
+                                        prev === cardEvidenceKey
+                                          ? null
+                                          : cardEvidenceKey
                                       )
                                     }
-                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-xs text-[#9CA3AF] transition-colors hover:bg-[#212631] hover:text-[#F2EFE9] lg:min-h-7 lg:text-[11px]"
+                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs text-[#9CA3AF] transition-colors hover:bg-[#212631] hover:text-[#F2EFE9] lg:min-h-8 lg:text-[11px]"
                                   >
                                     <GitCommitHorizontal
                                       className="h-3.5 w-3.5 text-[#8B7CF6]"
                                       aria-hidden="true"
                                     />
                                     <span>
-                                      {inspectableRelations.length > 1
-                                        ? `${r.label} evidence`
-                                        : 'Evidence'}
-                                      {r.evidenceCount > 1
-                                        ? ` (${r.evidenceCount} claims)`
+                                      Sources &amp; evidence
+                                      {allCardClaims.length > 1
+                                        ? ` (${allCardClaims.length})`
                                         : ''}
                                     </span>
                                     <ChevronDown
                                       className={`h-3 w-3 transition-transform ${
-                                        isOpen ? 'rotate-180' : ''
+                                        isEvidenceOpen ? 'rotate-180' : ''
                                       }`}
                                       aria-hidden="true"
                                     />
                                   </button>
-                                );
-                              })}
-                            </div>
 
-                            {inspectableRelations.map((r) => {
-                              const key = `${currentId}::${r.edgeId}`;
-                              if (openEvidenceKey !== key) return null;
-                              const panelId = `journey-evidence-${r.edgeId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-                              return (
-                                <div
-                                  key={r.edgeId}
-                                  id={panelId}
-                                  className="mt-2 pb-1.5"
-                                >
-                                  <RelationshipEvidenceList
-                                    claims={r.claims}
-                                    compact
-                                  />
+                                  {isEvidenceOpen && (
+                                    <div id={panelId} className="mt-1.5 pb-2">
+                                      <RelationshipEvidenceList
+                                        claims={allCardClaims}
+                                        compact
+                                      />
+                                    </div>
+                                  )}
                                 </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
               )}
             </section>
           )}

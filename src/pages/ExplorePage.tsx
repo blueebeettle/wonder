@@ -191,7 +191,16 @@ function ExploreWorkspace({
   );
   const [nodeExpansionStatusMap, setNodeExpansionStatusMap] = useState<
     Record<string, NodeExpansionStatus>
-  >(() => initialSnapshot?.nodeExpansionStatusMap ?? {});
+  >(() => {
+    const saved = initialSnapshot?.nodeExpansionStatusMap;
+    if (!saved) return {};
+    const normalized: Record<string, NodeExpansionStatus> = {};
+    for (const [id, status] of Object.entries(saved)) {
+      // Interrupted in-flight expansions are aborted on unmount; never restore a stuck 'loading' state.
+      normalized[id] = status === 'loading' ? 'unexpanded' : status;
+    }
+    return normalized;
+  });
   const [expansionErrors, setExpansionErrors] = useState<
     Record<string, string>
   >(() => initialSnapshot?.expansionErrors ?? {});
@@ -1043,146 +1052,131 @@ function ExploreWorkspace({
     </>
   );
 
-  // The filter, notice and topic-switcher bars. The graph shows them above the canvas; Journey shows the very
-  // same bars at the top of its own scroll area, so on a small screen they scroll away instead of taking the page.
+  const hasNoticeOrLimits =
+    graphLimitReached || softWarningReached || Boolean(noticeText);
+  const showMobileFilterBar =
+    filtersOpen || hasNoticeOrLimits;
+
+  // The filter, notice and topic-switcher bars. The graph shows them above the canvas; Journey shows them at
+  // the top of its scroll area. On mobile (< 768 px), the curated-topic strip is omitted during active
+  // explorations so connected topics appear earlier; filters open via the compact header toggle.
   const workspaceBars = (
     <>
-      {/* Topic switcher safe bar */}
-      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#101318] px-4 py-2 sm:px-6">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5 md:max-w-full md:flex-none">
-          {SAMPLE_TOPICS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => onSelectCuratedTopic(t.id)}
-              className={`${TOUCH_CONTROL} shrink-0 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors md:px-2.5 md:py-1 ${
-                t.id === activeCuratedId
-                  ? 'border-[#8B7CF6]/50 bg-[#1D222B] text-[#F2EFE9]'
-                  : 'border-white/[0.07] bg-[#15181E] text-[#9CA3AF] hover:border-white/15 hover:text-[#F2EFE9]'
-              }`}
-            >
-              {t.title}
-            </button>
-          ))}
-        </div>
-
-        {/* Narrow screens: perspective, spoiler and category controls sit behind one toggle. */}
-        {hasFilterControls && (
-          <button
-            type="button"
-            onClick={() => setFiltersOpen((open) => !open)}
-            aria-expanded={filtersOpen}
-            aria-controls="exploration-filters"
-            className={`${TOUCH_CONTROL} shrink-0 gap-1.5 rounded-lg border border-white/[0.08] bg-[#15171C] px-3 text-xs font-medium text-[#F2EFE9] md:hidden`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-[#A78BFA]" />
-            Filters
-            {filtersActive && (
-              <span className="rounded-full bg-[#8B7CF6]/25 px-1.5 text-[10px] text-[#C4B5FD]">
-                on
-              </span>
-            )}
-            <ChevronDown
-              className={`h-3.5 w-3.5 text-[#9CA3AF] transition-transform ${filtersOpen ? 'rotate-180' : ''}`}
-            />
-          </button>
-        )}
-
-        {(showPerspectiveSelector ||
-          graphLimitReached ||
-          softWarningReached ||
-          noticeText) && (
-          <div className="flex w-full flex-wrap items-center gap-3 md:w-auto">
-            {showPerspectiveSelector && (
-              <div
-                id="exploration-filters"
-                className={`${filtersOpen ? 'flex' : 'hidden'} w-full flex-wrap items-center gap-2 md:flex md:w-auto`}
+      {/* Topic switcher (desktop/tablet) + expandable filter & notice bar */}
+      {(showMobileFilterBar || hasFilterControls) && (
+        <div
+          className={`${showMobileFilterBar ? 'flex' : 'hidden'} min-w-0 max-w-full flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#101318] px-3 py-2 sm:px-6 md:flex`}
+        >
+          <div className="hidden min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5 md:flex md:max-w-full md:flex-none">
+            {SAMPLE_TOPICS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => onSelectCuratedTopic(t.id)}
+                className={`${TOUCH_CONTROL} shrink-0 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors md:px-2.5 md:py-1 ${
+                  t.id === activeCuratedId
+                    ? 'border-[#8B7CF6]/50 bg-[#1D222B] text-[#F2EFE9]'
+                    : 'border-white/[0.07] bg-[#15181E] text-[#9CA3AF] hover:border-white/15 hover:text-[#F2EFE9]'
+                }`}
               >
-                <div
-                  role="group"
-                  aria-label="Exploration perspective"
-                  className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
-                >
-                  {(
-                    [
-                      { id: 'all', label: 'All' },
-                      { id: 'real-world', label: 'Real-World' },
-                      { id: 'in-universe', label: 'In-Universe' },
-                      { id: 'mythological', label: 'Mythological' },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setPerspective(item.id)}
-                      aria-pressed={perspective === item.id}
-                      className={`${TOUCH_CONTROL} rounded-md px-3 text-xs font-medium transition-colors md:px-2 md:py-0.5 md:text-[11px] ${
-                        perspective === item.id
-                          ? 'bg-[#21242C] text-[#F0EFEA]'
-                          : 'text-[#999BA5] hover:text-[#F0EFEA]'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div
-                  role="group"
-                  aria-label="Spoiler policy"
-                  className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
-                >
-                  <ShieldAlert className="ml-1.5 h-3 w-3 text-[#A78BFA]" />
-                  {SPOILER_POLICY_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      title={opt.description}
-                      onClick={() => setSpoilerPolicy(opt.id)}
-                      aria-pressed={spoilerPolicy === opt.id}
-                      className={`${TOUCH_CONTROL} rounded-md px-3 text-xs font-medium transition-colors md:px-2 md:py-0.5 md:text-[11px] ${
-                        spoilerPolicy === opt.id
-                          ? 'bg-[#21242C] text-[#F0EFEA]'
-                          : 'text-[#999BA5] hover:text-[#F0EFEA]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {(graphLimitReached || softWarningReached || noticeText) && (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[#9CA3AF]">
-                <p className="flex items-center gap-1.5">
-                  <Info className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
-                  <span>
-                    {graphLimitReached
-                      ? `Graph safety limit reached (${DEFAULT_GRAPH_LIMITS.hardMaxNodes} nodes). Reset graph to explore a new branch.`
-                      : softWarningReached
-                        ? `Large graph (${conceptNodes.length}/${DEFAULT_GRAPH_LIMITS.hardMaxNodes} nodes).`
-                        : noticeText}
-                  </span>
-                </p>
-                {!graphLimitReached &&
-                  (loadError ||
-                    wikidataState.status === 'error' ||
-                    noticeRetryable) && (
-                    <button
-                      type="button"
-                      onClick={onRetry}
-                      className={`${TOUCH_CONTROL} gap-1 rounded-md border border-white/10 bg-[#1A1E26] px-3 text-xs font-medium text-[#F2EFE9] hover:border-[#38BDF8]/40 md:px-2 md:py-0.5 md:text-[11px]`}
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                      Retry
-                    </button>
-                  )}
-              </div>
-            )}
+                {t.title}
+              </button>
+            ))}
           </div>
-        )}
-      </div>
+
+          {(showPerspectiveSelector || hasNoticeOrLimits) && (
+            <div className="flex w-full flex-wrap items-center gap-3 md:w-auto">
+              {showPerspectiveSelector && (
+                <div
+                  id="exploration-filters"
+                  className={`${filtersOpen ? 'flex' : 'hidden'} w-full flex-wrap items-center gap-2 md:flex md:w-auto`}
+                >
+                  <div
+                    role="group"
+                    aria-label="Exploration perspective"
+                    className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
+                  >
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'real-world', label: 'Real-World' },
+                        { id: 'in-universe', label: 'In-Universe' },
+                        { id: 'mythological', label: 'Mythological' },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setPerspective(item.id)}
+                        aria-pressed={perspective === item.id}
+                        className={`${TOUCH_CONTROL} rounded-md px-3 text-xs font-medium transition-colors md:px-2 md:py-0.5 md:text-[11px] ${
+                          perspective === item.id
+                            ? 'bg-[#21242C] text-[#F0EFEA]'
+                            : 'text-[#999BA5] hover:text-[#F0EFEA]'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="Spoiler policy"
+                    className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
+                  >
+                    <ShieldAlert className="ml-1.5 h-3 w-3 text-[#A78BFA]" />
+                    {SPOILER_POLICY_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        title={opt.description}
+                        onClick={() => setSpoilerPolicy(opt.id)}
+                        aria-pressed={spoilerPolicy === opt.id}
+                        className={`${TOUCH_CONTROL} rounded-md px-3 text-xs font-medium transition-colors md:px-2 md:py-0.5 md:text-[11px] ${
+                          spoilerPolicy === opt.id
+                            ? 'bg-[#21242C] text-[#F0EFEA]'
+                            : 'text-[#999BA5] hover:text-[#F0EFEA]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {hasNoticeOrLimits && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#9CA3AF]">
+                  <p className="flex items-center gap-1.5">
+                    <Info className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
+                    <span>
+                      {graphLimitReached
+                        ? `Graph safety limit reached (${DEFAULT_GRAPH_LIMITS.hardMaxNodes} nodes). Reset graph to explore a new branch.`
+                        : softWarningReached
+                          ? `Large graph (${conceptNodes.length}/${DEFAULT_GRAPH_LIMITS.hardMaxNodes} nodes).`
+                          : noticeText}
+                    </span>
+                  </p>
+                  {!graphLimitReached &&
+                    (loadError ||
+                      wikidataState.status === 'error' ||
+                      noticeRetryable) && (
+                      <button
+                        type="button"
+                        onClick={onRetry}
+                        className={`${TOUCH_CONTROL} gap-1 rounded-md border border-white/10 bg-[#1A1E26] px-3 text-xs font-medium text-[#F2EFE9] hover:border-[#38BDF8]/40 md:px-2 md:py-0.5 md:text-[11px]`}
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        Retry
+                      </button>
+                    )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Universe Context & Category Filters Bar */}
       {hasCategoryBar && (
@@ -1303,9 +1297,9 @@ function ExploreWorkspace({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 max-w-full flex-col overflow-x-hidden">
-      {/* Top workspace bar */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-white/[0.07] bg-[#12151B] px-4 py-2.5 sm:px-6 md:py-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3 sm:flex-none">
+      {/* Top workspace bar: compact on mobile Journey (no duplicate title), full on desktop & Graph */}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-white/[0.07] bg-[#12151B] px-3 py-1.5 sm:px-6 md:py-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 md:flex-none">
           {/* On narrow screens Home lives in the bottom navigation. */}
           <Link
             to="/"
@@ -1315,8 +1309,12 @@ function ExploreWorkspace({
             Home
           </Link>
 
-          <div className="flex min-w-0 items-center gap-2.5">
-            <h1 className="font-editorial min-w-0 truncate text-lg font-normal text-[#F2EFE9] sm:text-xl">
+          <div
+            className={`${
+              isJourney ? 'hidden md:flex' : 'flex'
+            } min-w-0 items-center gap-2.5`}
+          >
+            <h1 className="font-editorial min-w-0 truncate text-base font-normal text-[#F2EFE9] sm:text-xl">
               {headerTitle}
             </h1>
             <span
@@ -1325,6 +1323,27 @@ function ExploreWorkspace({
               {badge.label}
             </span>
           </div>
+
+          {hasFilterControls && (
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((open) => !open)}
+              aria-expanded={filtersOpen}
+              aria-controls="exploration-filters"
+              className={`${TOUCH_CONTROL} shrink-0 gap-1.5 rounded-lg border border-white/[0.08] bg-[#15171C] px-3 text-xs font-medium text-[#F2EFE9] md:hidden`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#A78BFA]" />
+              Filters
+              {filtersActive && (
+                <span className="rounded-full bg-[#8B7CF6]/25 px-1.5 text-[10px] text-[#C4B5FD]">
+                  on
+                </span>
+              )}
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-[#9CA3AF] transition-transform ${filtersOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -1525,10 +1544,22 @@ export function ExplorePage() {
     rawTopicParam || rawQueryParam || rawModeParam
   );
 
-  // Resume an active in-app exploration only when navigating back to bare `/explore`.
-  const [resumedSession] = useState<ExplorationSession | null>(() =>
-    !hasExplicitUrlTarget ? (sessionCtx?.getActiveSession() ?? null) : null
-  );
+  // Resume an active in-app exploration when returning to bare `/explore` OR via Browser Back/Forward to the same session.
+  const [resumedSession] = useState<ExplorationSession | null>(() => {
+    const active = sessionCtx?.getActiveSession() ?? null;
+    if (!active) return null;
+    if (!hasExplicitUrlTarget) return active;
+    if (active.search === searchParams.toString()) return active;
+    if (
+      rawTopicParam &&
+      !rawTopicParam.startsWith('wiki:') &&
+      !rawTopicParam.startsWith('lore:') &&
+      active.sessionKey === `curated:${rawTopicParam}`
+    ) {
+      return active;
+    }
+    return null;
+  });
 
   const effectiveSearchParams = useMemo(() => {
     if (!hasExplicitUrlTarget && resumedSession?.search) {

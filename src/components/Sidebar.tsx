@@ -13,26 +13,15 @@ interface SidebarProps {
 export function Sidebar({
   collapsed,
   onToggleCollapse,
-  mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
   return (
-    <>
-      {/* Mobile backdrop */}
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs md:hidden"
-          onClick={onCloseMobile}
-          aria-hidden="true"
-        />
-      )}
-
-      <aside
-        aria-label="Primary navigation"
-        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-white/[0.07] bg-[#12151B] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] transition-all duration-200 ease-out md:static md:translate-x-0 md:p-0 ${
-          mobileOpen ? 'translate-x-0' : 'invisible -translate-x-full md:visible'
-        } ${collapsed ? 'w-[72px]' : 'w-64'}`}
-      >
+    <aside
+      aria-label="Primary navigation"
+      className={`hidden flex-col border-r border-white/[0.07] bg-[#12151B] transition-all duration-200 ease-out md:flex ${
+        collapsed ? 'w-[72px]' : 'w-64'
+      }`}
+    >
         {/* Top brand header */}
         <div className="flex h-16 items-center justify-between border-b border-white/[0.06] px-4">
           <NavLink
@@ -111,6 +100,5 @@ export function Sidebar({
           </button>
         </div>
       </aside>
-    </>
   );
 }
