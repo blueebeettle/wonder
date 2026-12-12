@@ -4,14 +4,18 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
+  ChevronDown,
   Info,
   Loader2,
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
   ShieldAlert,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { ExplorationViewSwitch } from '../components/ExplorationViewSwitch';
+import { JourneyView } from '../components/journey/JourneyView';
 import { KnowledgeGraphCanvas } from '../components/graph/KnowledgeGraphCanvas';
 import {
   TopicInfoPanel,
@@ -21,6 +25,7 @@ import {
 import { getGraphDatasetForTopic } from '../data/graphs';
 import { SAMPLE_TOPICS } from '../data/topics';
 import { TopicLookupRecovery } from '../components/TopicLookupRecovery';
+import { useExplorationView } from '../hooks/useExplorationView';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import {
   applyAsyncExpansionResult,
@@ -58,6 +63,7 @@ import {
 import { resolveNodeIdentityAndDetails } from '../services/knowledge/topicResolver';
 import { enrichTopicWithWikidata } from '../services/knowledge/wikidataEnrichment';
 import { wikipediaProvider } from '../services/knowledge/wikipediaProvider';
+import { HIDDEN_TOPIC_TITLE } from '../services/knowledge/journeyModel';
 import type { DiscoveryMode } from '../types/discovery';
 import type {
   GraphConceptNode,
@@ -72,6 +78,21 @@ import type {
   SpoilerPolicy,
   WikidataEnrichmentResult,
 } from '../types/knowledge';
+import {
+  createTrail,
+  goBack,
+  jumpToIndex,
+  resolveTrail,
+  returnToRoot,
+  visitTopic,
+} from '../utils/journeyTrail';
+
+/**
+ * Touch-friendly sizing for the shared filter / topic controls: at least 44px tall on narrow screens, compact on
+ * desktop (where the controls keep their original size).
+ */
+const TOUCH_CONTROL =
+  'inline-flex min-h-11 items-center justify-center md:min-h-0';
 
 interface ExploreWorkspaceProps {
   headerTitle: string;
@@ -173,6 +194,21 @@ function ExploreWorkspace({
   );
   const [spoilerDismissed, setSpoilerDismissed] = useState(false);
 
+  // Journey / Graph: only a presentation choice. Both views read the state below, which this component owns, so
+  // switching never resets, re-fetches or cancels anything.
+  const { view, setView } = useExplorationView();
+  // The canvas is created the first time the Graph is shown and then kept (hidden, not unmounted) while Journey is
+  // shown, so its layout, dragged positions and camera survive a round trip.
+  const [graphMounted, setGraphMounted] = useState(view === 'graph');
+  if (view === 'graph' && !graphMounted) setGraphMounted(true);
+  const renderGraph = graphMounted || view === 'graph';
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  /** The path of topics walked so far (root first). Shared: graph selections extend it too. */
+  const [trail, setTrail] = useState<string[]>(() =>
+    createTrail(dataset.rootTopicId)
+  );
+  const journeyScrollPositionsRef = useRef<Map<string, number>>(new Map());
+
   const [lazyNodeDetails, setLazyNodeDetails] =
     useState<LazyNodeDetailsState | null>(null);
   const lazyDetailsCacheRef = useRef<Map<string, LazyNodeDetailsState>>(
@@ -216,6 +252,9 @@ function ExploreWorkspace({
 
   const loadLazyDetailsForNode = useCallback(
     async (nodeId: string, forceRetry = false) => {
+      // Clearing the selection (a click on the graph background) is not a topic: the last topic's details, and any
+      // load still in flight for it, are left alone so Journey can keep showing it.
+      if (!nodeId) return;
       activeSelectionRef.current = nodeId;
       lazyAbortRef.current?.abort();
 
@@ -357,13 +396,24 @@ function ExploreWorkspace({
     [allowDynamicExpansion, dataset.rootTopicId]
   );
 
-  const handleSelectNode = useCallback(
+  /** Selects a topic (and loads its details) without touching the trail — used when moving along the trail. */
+  const selectTopicInPlace = useCallback(
     (nodeId: string) => {
       setSelectedEdgeId(null);
       setSelectedNodeId(nodeId);
       void loadLazyDetailsForNode(nodeId);
     },
     [loadLazyDetailsForNode]
+  );
+
+  /** Selecting a topic from either view: it becomes the selection and the newest step of the trail. */
+  const handleSelectNode = useCallback(
+    (nodeId: string) => {
+      selectTopicInPlace(nodeId);
+      // The canvas reports an empty id when the background is clicked (a deselect, not a visit).
+      if (nodeId) setTrail((prev) => visitTopic(prev, nodeId));
+    },
+    [selectTopicInPlace]
   );
 
   const handleExpandNode = useCallback(
@@ -540,6 +590,7 @@ function ExploreWorkspace({
     setNodeExpansionStatusMap({});
     setExpansionErrors({});
     setLazyNodeDetails(null);
+    setTrail(createTrail(dataset.rootTopicId));
   }, [dataset]);
 
   const selectedNode = useMemo(
@@ -725,70 +776,112 @@ function ExploreWorkspace({
     nodeExpansionStatusMap[selectedNode.id] ??
     (expandedNodeIds.includes(selectedNode.id) ? 'expanded' : 'unexpanded');
 
-  return (
-    <div className="flex h-full min-h-[calc(100vh-3.5rem)] min-w-0 max-w-full flex-col overflow-x-hidden md:min-h-screen">
-      {/* Top workspace bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] bg-[#12151B] px-4 py-3 sm:px-6">
-        <div className="flex items-center gap-3">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1A1E26] px-2.5 py-1.5 text-xs font-medium text-[#9CA3AF] transition-colors hover:text-[#F2EFE9]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Home
-          </Link>
+  // ---- Journey: derived from the same shared state ------------------------------------------------------------
+  const nodeIdSet = useMemo(
+    () => new Set(conceptNodes.map((n) => n.id)),
+    [conceptNodes]
+  );
+  const journeyTrail = useMemo(
+    () => resolveTrail(trail, nodeIdSet, dataset.rootTopicId),
+    [trail, nodeIdSet, dataset.rootTopicId]
+  );
+  // The topic Journey shows: the shared selection, or — when the graph background was clicked and nothing is
+  // selected — the latest step of the trail.
+  const journeyTopicId =
+    selectedNodeId && nodeIdSet.has(selectedNodeId)
+      ? selectedNodeId
+      : journeyTrail[journeyTrail.length - 1];
+  const journeyExpansionStatus: NodeExpansionStatus =
+    nodeExpansionStatusMap[journeyTopicId] ??
+    (expandedNodeIds.includes(journeyTopicId) ? 'expanded' : 'unexpanded');
+  const journeyCanExpand =
+    Boolean(dataset.expansions[journeyTopicId]) || allowDynamicExpansion;
+  const filtersActive = categoryFilter !== 'all' || perspective !== 'all';
 
-          <div className="flex items-center gap-2.5">
-            <h1 className="font-editorial text-lg font-normal text-[#F2EFE9] sm:text-xl">
-              {headerTitle}
-            </h1>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${badge.className}`}
-            >
-              {badge.label}
-            </span>
-          </div>
-        </div>
+  const moveAlongTrail = useCallback(
+    (nextTrail: string[]) => {
+      setTrail(nextTrail);
+      const target = nextTrail[nextTrail.length - 1];
+      if (target) selectTopicInPlace(target);
+    },
+    [selectTopicInPlace]
+  );
+  const handleJourneyBack = useCallback(
+    () => moveAlongTrail(goBack(journeyTrail)),
+    [moveAlongTrail, journeyTrail]
+  );
+  const handleJourneyJump = useCallback(
+    (index: number) => moveAlongTrail(jumpToIndex(journeyTrail, index)),
+    [moveAlongTrail, journeyTrail]
+  );
+  const handleJourneyToRoot = useCallback(
+    () => moveAlongTrail(returnToRoot(dataset.rootTopicId)),
+    [moveAlongTrail, dataset.rootTopicId]
+  );
+  const handleClearFilters = useCallback(() => {
+    setCategoryFilter('all');
+    setPerspective('all');
+  }, []);
 
-        <div className="flex items-center gap-2">
-          <span className="hidden text-xs text-[#999BA5] sm:inline">
-            {visibleNodes.length}
-            {visibleNodes.length !== conceptNodes.length
-              ? ` / ${conceptNodes.length}`
-              : ''}{' '}
-            nodes · Double-click or + to expand
+  const isJourney = view === 'journey';
+  const hasFilterControls = showPerspectiveSelector || availableCategories.length > 2;
+  const hasCategoryBar = Boolean(universeName) || availableCategories.length > 2;
+
+  const renderStatusOverlays = (topClass: string) => (
+    <>
+      {(isLoading || wikidataState.status === 'loading') && (
+        <div
+          role="status"
+          className={`absolute ${topClass} left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/[0.1] bg-[#15181E]/95 px-4 py-1.5 text-xs text-[#F2EFE9] shadow-lg`}
+        >
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#38BDF8]" />
+          <span>
+            {isLoading
+              ? 'Retrieving topic from Wikipedia…'
+              : 'Loading Wikidata connections…'}
           </span>
+        </div>
+      )}
 
+      {loadError && (
+        <div
+          className={`absolute ${topClass} left-1/2 z-20 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-xl border border-amber-400/30 bg-[#181B22]/95 px-4 py-3 text-xs shadow-xl`}
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <div>
+              <p className="font-medium text-[#F2EFE9]">{loadError}</p>
+              <p className="mt-0.5 text-[#9CA3AF]">
+                Curated offline graphs above remain available.
+              </p>
+            </div>
+          </div>
           <button
             type="button"
-            onClick={onTogglePanel}
-            aria-label={panelOpen ? 'Hide topic panel' : 'Show topic panel'}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1A1E26] px-3 py-1.5 text-xs font-medium text-[#F2EFE9] transition-colors hover:bg-[#212631]"
+            onClick={onRetry}
+            className={`${TOUCH_CONTROL} shrink-0 gap-1 rounded-lg border border-white/10 bg-[#1F242E] px-3 font-medium text-[#F2EFE9] hover:border-[#38BDF8]/40 md:px-2.5 md:py-1.5`}
           >
-            {panelOpen ? (
-              <>
-                <PanelRightClose className="h-3.5 w-3.5 text-[#9CA3AF]" />
-                <span className="hidden sm:inline">Hide Panel</span>
-              </>
-            ) : (
-              <>
-                <PanelRightOpen className="h-3.5 w-3.5 text-[#9CA3AF]" />
-                <span className="hidden sm:inline">Topic Info</span>
-              </>
-            )}
+            <RefreshCw className="h-3 w-3" />
+            Retry
           </button>
         </div>
-      </div>
+      )}
+    </>
+  );
 
+  // The filter, notice and topic-switcher bars. The graph shows them above the canvas; Journey shows the very
+  // same bars at the top of its own scroll area, so on a small screen they scroll away instead of taking the page.
+  const workspaceBars = (
+    <>
       {/* Topic switcher safe bar */}
       <div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#101318] px-4 py-2 sm:px-6">
-        <div className="flex min-w-0 max-w-full items-center gap-1.5 overflow-x-auto py-0.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5 md:max-w-full md:flex-none">
           {SAMPLE_TOPICS.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => onSelectCuratedTopic(t.id)}
-              className={`shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+              className={`${TOUCH_CONTROL} shrink-0 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors md:px-2.5 md:py-1 ${
                 t.id === activeCuratedId
                   ? 'border-[#8B7CF6]/50 bg-[#1D222B] text-[#F2EFE9]'
                   : 'border-white/[0.07] bg-[#15181E] text-[#9CA3AF] hover:border-white/15 hover:text-[#F2EFE9]'
@@ -799,17 +892,42 @@ function ExploreWorkspace({
           ))}
         </div>
 
+        {/* Narrow screens: perspective, spoiler and category controls sit behind one toggle. */}
+        {hasFilterControls && (
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((open) => !open)}
+            aria-expanded={filtersOpen}
+            aria-controls="exploration-filters"
+            className={`${TOUCH_CONTROL} shrink-0 gap-1.5 rounded-lg border border-white/[0.08] bg-[#15171C] px-3 text-xs font-medium text-[#F2EFE9] md:hidden`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-[#A78BFA]" />
+            Filters
+            {filtersActive && (
+              <span className="rounded-full bg-[#8B7CF6]/25 px-1.5 text-[10px] text-[#C4B5FD]">
+                on
+              </span>
+            )}
+            <ChevronDown
+              className={`h-3.5 w-3.5 text-[#9CA3AF] transition-transform ${filtersOpen ? 'rotate-180' : ''}`}
+            />
+          </button>
+        )}
+
         {(showPerspectiveSelector ||
           graphLimitReached ||
           softWarningReached ||
           noticeText) && (
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex w-full flex-wrap items-center gap-3 md:w-auto">
             {showPerspectiveSelector && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div
+                id="exploration-filters"
+                className={`${filtersOpen ? 'flex' : 'hidden'} w-full flex-wrap items-center gap-2 md:flex md:w-auto`}
+              >
                 <div
                   role="group"
                   aria-label="Exploration perspective"
-                  className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
+                  className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
                 >
                   {(
                     [
@@ -823,7 +941,8 @@ function ExploreWorkspace({
                       key={item.id}
                       type="button"
                       onClick={() => setPerspective(item.id)}
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                      aria-pressed={perspective === item.id}
+                      className={`${TOUCH_CONTROL} rounded-md px-3 text-xs font-medium transition-colors md:px-2 md:py-0.5 md:text-[11px] ${
                         perspective === item.id
                           ? 'bg-[#21242C] text-[#F0EFEA]'
                           : 'text-[#999BA5] hover:text-[#F0EFEA]'
@@ -837,7 +956,7 @@ function ExploreWorkspace({
                 <div
                   role="group"
                   aria-label="Spoiler policy"
-                  className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
+                  className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
                 >
                   <ShieldAlert className="ml-1.5 h-3 w-3 text-[#A78BFA]" />
                   {SPOILER_POLICY_OPTIONS.map((opt) => (
@@ -846,7 +965,8 @@ function ExploreWorkspace({
                       type="button"
                       title={opt.description}
                       onClick={() => setSpoilerPolicy(opt.id)}
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                      aria-pressed={spoilerPolicy === opt.id}
+                      className={`${TOUCH_CONTROL} rounded-md px-3 text-xs font-medium transition-colors md:px-2 md:py-0.5 md:text-[11px] ${
                         spoilerPolicy === opt.id
                           ? 'bg-[#21242C] text-[#F0EFEA]'
                           : 'text-[#999BA5] hover:text-[#F0EFEA]'
@@ -878,7 +998,7 @@ function ExploreWorkspace({
                     <button
                       type="button"
                       onClick={onRetry}
-                      className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#1A1E26] px-2 py-0.5 text-[11px] font-medium text-[#F2EFE9] hover:border-[#38BDF8]/40"
+                      className={`${TOUCH_CONTROL} gap-1 rounded-md border border-white/10 bg-[#1A1E26] px-3 text-xs font-medium text-[#F2EFE9] hover:border-[#38BDF8]/40 md:px-2 md:py-0.5 md:text-[11px]`}
                     >
                       <RefreshCw className="h-3 w-3" />
                       Retry
@@ -891,8 +1011,10 @@ function ExploreWorkspace({
       </div>
 
       {/* Universe Context & Category Filters Bar */}
-      {(universeName || availableCategories.length > 2) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#101114] px-4 py-2 text-xs sm:px-6">
+      {hasCategoryBar && (
+        <div
+          className={`${universeName || filtersOpen ? 'flex' : 'hidden'} flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#101114] px-4 py-2 text-xs sm:px-6 md:flex`}
+        >
           <div className="flex flex-wrap items-center gap-2 text-[#999BA5]">
             {universeName && (
               <span className="inline-flex items-center gap-1.5">
@@ -923,18 +1045,21 @@ function ExploreWorkspace({
           </div>
 
           {availableCategories.length > 2 && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              className={`${filtersOpen ? 'flex' : 'hidden'} w-full flex-wrap items-center gap-1.5 md:flex md:w-auto`}
+            >
               <div
                 role="group"
                 aria-label="Category filter"
-                className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto"
+                className="flex min-w-0 max-w-full flex-wrap items-center gap-1 md:flex-nowrap md:overflow-x-auto"
               >
                 {availableCategories.map((cat) => (
                   <button
                     key={cat}
                     type="button"
                     onClick={() => setCategoryFilter(cat)}
-                    className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    aria-pressed={categoryFilter === cat}
+                    className={`${TOUCH_CONTROL} shrink-0 whitespace-nowrap rounded-md border px-3 text-xs font-medium transition-colors md:px-2 md:py-0.5 md:text-[11px] ${
                       categoryFilter === cat
                         ? 'border-[#A78BFA]/50 bg-[#191B21] text-[#F0EFEA]'
                         : 'border-white/[0.07] bg-transparent text-[#999BA5] hover:text-[#F0EFEA]'
@@ -945,14 +1070,11 @@ function ExploreWorkspace({
                 ))}
               </div>
 
-              {(categoryFilter !== 'all' || perspective !== 'all') && (
+              {filtersActive && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setCategoryFilter('all');
-                    setPerspective('all');
-                  }}
-                  className="rounded-md px-2 py-0.5 text-[11px] font-medium text-[#67D9E8] hover:underline"
+                  onClick={handleClearFilters}
+                  className={`${TOUCH_CONTROL} rounded-md px-3 text-xs font-medium text-[#67D9E8] hover:underline md:px-2 md:py-0.5 md:text-[11px]`}
                 >
                   Clear Filters
                 </button>
@@ -962,19 +1084,19 @@ function ExploreWorkspace({
         </div>
       )}
 
-      {isSelectedNodeHiddenByFilter && (
+      {!isJourney && isSelectedNodeHiddenByFilter && (
         <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#15171C] px-4 py-1.5 text-xs text-[#999BA5] sm:px-6">
           <span>
-            Selected node “{selectedNode.title}” is hidden by the active
-            category or perspective filter.
+            Selected node “
+            {hiddenSpoilerNodeIds.has(selectedNode.id)
+              ? HIDDEN_TOPIC_TITLE
+              : selectedNode.title}
+            ” is hidden by the active category or perspective filter.
           </span>
           <button
             type="button"
-            onClick={() => {
-              setCategoryFilter('all');
-              setPerspective('all');
-            }}
-            className="font-medium text-[#67D9E8] hover:underline"
+            onClick={handleClearFilters}
+            className={`${TOUCH_CONTROL} px-2 font-medium text-[#67D9E8] hover:underline`}
           >
             Clear Filters
           </button>
@@ -996,72 +1118,169 @@ function ExploreWorkspace({
             type="button"
             onClick={() => setSpoilerDismissed(true)}
             aria-label="Dismiss spoiler notice"
-            className="rounded p-1 text-amber-200/80 hover:bg-amber-400/10 hover:text-amber-100"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded text-amber-200/80 hover:bg-amber-400/10 hover:text-amber-100 md:h-auto md:w-auto md:p-1"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
+    </>
+  );
 
-      {/* Main split workspace */}
-      <div className="relative flex flex-1 overflow-hidden">
-        <div className="relative flex-1 overflow-hidden">
-          {(isLoading || wikidataState.status === 'loading') && (
-            <div className="absolute top-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/[0.1] bg-[#15181E]/95 px-4 py-1.5 text-xs text-[#F2EFE9] shadow-lg">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#38BDF8]" />
-              <span>
-                {isLoading
-                  ? 'Retrieving topic from Wikipedia…'
-                  : 'Loading Wikidata connections…'}
-              </span>
-            </div>
-          )}
+  return (
+    <div className="flex h-full min-h-0 min-w-0 max-w-full flex-col overflow-x-hidden">
+      {/* Top workspace bar */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-white/[0.07] bg-[#12151B] px-4 py-2.5 sm:px-6 md:py-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3 sm:flex-none">
+          {/* On narrow screens Home lives in the bottom navigation. */}
+          <Link
+            to="/"
+            className="hidden items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1A1E26] px-2.5 py-1.5 text-xs font-medium text-[#9CA3AF] transition-colors hover:text-[#F2EFE9] md:inline-flex"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Home
+          </Link>
 
-          {loadError && (
-            <div className="absolute top-4 left-1/2 z-20 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-xl border border-amber-400/30 bg-[#181B22]/95 px-4 py-3 text-xs shadow-xl">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                <div>
-                  <p className="font-medium text-[#F2EFE9]">{loadError}</p>
-                  <p className="mt-0.5 text-[#9CA3AF]">
-                    Curated offline graphs above remain available.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onRetry}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-[#1F242E] px-2.5 py-1.5 font-medium text-[#F2EFE9] hover:border-[#38BDF8]/40"
-              >
-                <RefreshCw className="h-3 w-3" />
-                Retry
-              </button>
-            </div>
-          )}
-
-          <KnowledgeGraphCanvas
-            dataset={dataset}
-            conceptNodes={conceptNodes}
-            relationshipEdges={displayEdges}
-            selectedNodeId={selectedNodeId}
-            selectedEdgeId={selectedEdgeId}
-            expandedNodeIds={expandedNodeIds}
-            lastExpandedNodeId={lastExpandedNodeId}
-            nodeExpansionStatusMap={nodeExpansionStatusMap}
-            visibleNodeIds={visibleNodeIds}
-            visibleEdgeIds={visibleEdgeIds}
-            hiddenSpoilerNodeIds={hiddenSpoilerNodeIds}
-            hiddenSpoilerEdgeIds={hiddenSpoilerEdgeIds}
-            allowDynamicExpansion={allowDynamicExpansion}
-            showSpoilerStatus={showPerspectiveSelector}
-            onSelectNode={handleSelectNode}
-            onSelectEdge={setSelectedEdgeId}
-            onExpandNode={handleExpandNode}
-            onResetGraph={handleResetGraph}
-          />
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h1 className="font-editorial min-w-0 truncate text-lg font-normal text-[#F2EFE9] sm:text-xl">
+              {headerTitle}
+            </h1>
+            <span
+              className={`hidden shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline-block ${badge.className}`}
+            >
+              {badge.label}
+            </span>
+          </div>
         </div>
 
-        {panelOpen && (
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="hidden text-xs text-[#999BA5] lg:inline">
+            {isJourney ? (
+              <>
+                {conceptNodes.length}{' '}
+                {conceptNodes.length === 1 ? 'topic' : 'topics'} discovered
+              </>
+            ) : (
+              <>
+                {visibleNodes.length}
+                {visibleNodes.length !== conceptNodes.length
+                  ? ` / ${conceptNodes.length}`
+                  : ''}{' '}
+                nodes · Double-click or + to expand
+              </>
+            )}
+          </span>
+
+          <ExplorationViewSwitch view={view} onChange={setView} />
+
+          {!isJourney && (
+            <button
+              type="button"
+              onClick={onTogglePanel}
+              aria-label={panelOpen ? 'Hide topic panel' : 'Show topic panel'}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#1A1E26] px-3 py-1.5 text-xs font-medium text-[#F2EFE9] transition-colors hover:bg-[#212631] md:min-h-0"
+            >
+              {panelOpen ? (
+                <>
+                  <PanelRightClose className="h-3.5 w-3.5 text-[#9CA3AF]" />
+                  <span className="hidden sm:inline">Hide Panel</span>
+                </>
+              ) : (
+                <>
+                  <PanelRightOpen className="h-3.5 w-3.5 text-[#9CA3AF]" />
+                  <span className="hidden sm:inline">Topic Info</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!isJourney && workspaceBars}
+
+      {/* Main workspace: the graph and the Journey are two presentations of the same state above. */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {renderGraph && (
+          <div
+            data-view-surface="graph"
+            aria-hidden={isJourney ? true : undefined}
+            // React Flow sets `visibility: visible` on each node, which escapes the wrapper's
+            // `invisible`. `inert` is what actually removes the parked graph from the tab order.
+            inert={isJourney}
+            className={
+              isJourney
+                ? 'pointer-events-none invisible absolute inset-0 overflow-hidden'
+                : 'relative flex-1 overflow-hidden'
+            }
+          >
+            {!isJourney && renderStatusOverlays('top-4')}
+
+            <KnowledgeGraphCanvas
+              dataset={dataset}
+              conceptNodes={conceptNodes}
+              relationshipEdges={displayEdges}
+              selectedNodeId={selectedNodeId}
+              selectedEdgeId={selectedEdgeId}
+              expandedNodeIds={expandedNodeIds}
+              lastExpandedNodeId={lastExpandedNodeId}
+              nodeExpansionStatusMap={nodeExpansionStatusMap}
+              visibleNodeIds={visibleNodeIds}
+              visibleEdgeIds={visibleEdgeIds}
+              hiddenSpoilerNodeIds={hiddenSpoilerNodeIds}
+              hiddenSpoilerEdgeIds={hiddenSpoilerEdgeIds}
+              allowDynamicExpansion={allowDynamicExpansion}
+              showSpoilerStatus={showPerspectiveSelector}
+              onSelectNode={handleSelectNode}
+              onSelectEdge={setSelectedEdgeId}
+              onExpandNode={handleExpandNode}
+              onResetGraph={handleResetGraph}
+            />
+          </div>
+        )}
+
+        {isJourney && (
+          <div
+            data-view-surface="journey"
+            className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
+          >
+            {renderStatusOverlays('top-16')}
+            <JourneyView
+              nodes={conceptNodes}
+              visibleNodes={visibleNodes}
+              visibleEdges={visibleEdges}
+              allEdges={displayEdges}
+              rootTopicId={dataset.rootTopicId}
+              topicId={journeyTopicId}
+              trail={journeyTrail}
+              knowledgeTopic={knowledgeTopic}
+              wikidataState={wikidataState}
+              lazyNodeDetails={lazyNodeDetails}
+              spoilerPolicy={spoilerPolicy}
+              isFictionalContext={showPerspectiveSelector}
+              hiddenSpoilerNodeIds={hiddenSpoilerNodeIds}
+              hiddenSpoilerEdgeIds={hiddenSpoilerEdgeIds}
+              expandedNodeIds={expandedNodeIds}
+              canExpand={journeyCanExpand}
+              expansionStatus={journeyExpansionStatus}
+              expansionError={expansionErrors[journeyTopicId]}
+              expansionNote={expansionNotes[journeyTopicId]}
+              graphLimitReached={graphLimitReached}
+              filtersActive={filtersActive}
+              bars={workspaceBars}
+              scrollPositionsRef={journeyScrollPositionsRef}
+              onSelectTopic={handleSelectNode}
+              onBack={handleJourneyBack}
+              onJumpTo={handleJourneyJump}
+              onReturnToRoot={handleJourneyToRoot}
+              onExpand={handleExpandNode}
+              onReveal={handleRevealSpoiler}
+              onRetryDetails={(id) => void loadLazyDetailsForNode(id, true)}
+              onClearFilters={handleClearFilters}
+            />
+          </div>
+        )}
+
+        {!isJourney && panelOpen && (
           <TopicInfoPanel
             selectedNode={selectedNode}
             selectedEdge={selectedEdge}
@@ -1467,7 +1686,7 @@ export function ExplorePage() {
 
   if ((isWikiTopicParam || isRemoteQuery) && !retrievedTopic) {
     return (
-      <div className="flex h-full min-h-[calc(100vh-3.5rem)] min-w-0 max-w-full flex-col overflow-x-hidden md:min-h-screen">
+      <div className="flex min-h-full min-w-0 max-w-full flex-col overflow-x-hidden">
         <div className="flex items-center justify-between border-b border-white/[0.07] bg-[#12151B] px-4 py-3 sm:px-6">
           <Link
             to="/"
@@ -1532,7 +1751,7 @@ export function ExplorePage() {
 
   if (!activeDataset) {
     return (
-      <div className="flex h-full min-h-[calc(100vh-3.5rem)] min-w-0 max-w-full flex-col overflow-x-hidden md:min-h-screen">
+      <div className="flex min-h-full min-w-0 max-w-full flex-col overflow-x-hidden">
         <div className="flex items-center justify-between border-b border-white/[0.07] bg-[#12151B] px-4 py-3 sm:px-6">
           <Link
             to="/"

@@ -23,6 +23,8 @@
 - `src/layouts/AppLayout.tsx` — Responsive shell with collapsible `Sidebar.tsx`
 - `src/components/graph/` — `KnowledgeGraphCanvas.tsx`, `TopicGraphNode.tsx`, `TopicGraphEdge.tsx`, `TopicInfoPanel.tsx`
 - `src/components/TopicLookupRecovery.tsx` — Failed-lookup recovery screen (Edit search primary; Retry only for temporary failures)
+- `src/components/MobileBottomNav.tsx`, `navItems.ts`, `ExplorationViewSwitch.tsx`, `src/components/journey/JourneyView.tsx` — mobile bottom navigation, the Graph/Journey switch and the Journey view (Stage 3F). Shared with the graph panel: `graph/SourceAttribution.tsx`, `graph/TopicDetailParts.tsx`, `graph/modeBadge.ts`
+- `src/hooks/useExplorationView.ts`, `src/utils/explorationView.ts`, `src/utils/journeyTrail.ts`, `src/services/knowledge/journeyModel.ts`, `topicPresentation.ts` — view preference, Journey trail, Journey data model and the shared topic-presentation rules (pure and unit-tested)
 - `src/services/knowledge/` — Unified knowledge engine (providers, resolver, classifier, relationship extractor, merger, filters, spoiler policy, lore validator)
 - `src/data/` — Curated seed topics (`topics.ts`), curated graphs (`graphs.ts`), bundled lore packs (`lorePacks/onePiecePack.ts`, `lorePacks/greekMythologyPack.ts`)
 - `src/utils/` — `elkLayout.ts` (initial radial layout), `incrementalLayout.ts` (branch expansion & collision avoidance), `edgeRouting.ts` (node-aware edge/label geometry), `zoomLabelPolicy.ts` (semantic zoom), `graphAccessibility.ts` (spoiler-safe aria-labels)
@@ -38,8 +40,9 @@
 - **Knowledge Accuracy**: Never fabricate facts, Q-IDs, citations, or image licenses. Keep real-world, fictional, mythological, creative-work, and unknown classifications distinct. Preserve continuity-specific claims (`continuity` in `buildRelationshipEdgeId`) and per-source provenance (`summarySource`, `entitySource`, `loreSource`).
 - **Perspective & Grouping**: Real-World / In-Universe filtering goes through `perspectiveResolver.ts` (unknown stays unknown, never silently real-world). Equivalent relationship claims are grouped only for display (`relationshipGrouping.ts`) and every original claim is preserved. `reviewed-safe` spoiler status needs a human review note — never add it for convenience.
 - **Spoiler Protection**: Enforce `shouldHideSpoiler` (`cautious`, `balanced`, `unrestricted`) consistently across search suggestions (titles for explicit spoilers, thumbnails, descriptions), central/connected/expanded nodes, `Connected in Graph`, edges, tooltips, and `aria-label`s. Never downgrade `contains-spoilers` / `explicitly-marked` to `unknown`.
+- **Exploration Views (Graph / Journey)**: `ExploreWorkspace` is the single owner of exploration state; Graph and Journey are two presentations of it. They share nodes/edges, selection, expansion state and in-flight requests, filters, spoiler policy and reveals, lazy details and cached-knowledge freshness. Journey owns no knowledge state and makes no requests: its data comes from `journeyModel.ts` (built on `buildConnectedEntries`, the filtered graph and the hidden-id sets) and `resolveTopicPresentation` (shared with the info panel). The canvas is mounted the first time Graph is shown and afterwards only parked (`invisible` + `inert` + `aria-hidden`), never unmounted by a switch, so node positions and the camera survive. Default: Journey below 768px, Graph at 768px and up; an explicit choice is stored per viewport class under `wonder.explorationView` (validated, versioned; no existing key changed).
 - **Design System ("Quiet Exploration")**: Charcoal backgrounds (`#101114`, `#12151B`, `#14171D`), surface `#191B21`, warm off-white text `#F0EFEA`/`#F2EFE9`, muted secondary `#999BA5`/`#9CA3AF`, violet `#A78BFA`/`#8B7CF6` and cyan `#67D9E8`/`#38BDF8` accents, restrained borders, no loud gradients or AI-dashboard clutter.
-- **Testing**: Run `node --test tests/*.test.ts`, `npm run build`, and `npm run lint` after edits. Never claim tests passed unless actually executed after your final edit.
+- **Testing**: Run `node --test tests/*.test.ts`, `npm run build`, and `npm run lint` after edits (333 tests in 17 files at Stage 3F.2). Never claim tests passed unless actually executed after your final edit.
 
 ---
 
@@ -53,8 +56,8 @@
 ---
 
 ## Current Status & Documentation
-- **Latest completed stage**: **Stage 3E.7 — Caching Milestone QA** (Stage 3E, persistent IndexedDB knowledge caching, is complete but uncommitted on `main`, awaiting owner review; the earlier Audit Batch 2 and Browser QA Corrections are committed as `10bde87`). A follow-up fix is included: the info panel's Structured Knowledge list now follows the spoiler policy (F1).
-- **Immediate next task**: owner review / commit decision for Stage 3E (see [docs/PENDING_TASKS.md](docs/PENDING_TASKS.md) for the caching limitations); then Stage 3F. Do not start a new stage unprompted.
+- **Latest completed stage**: **Stage 3F.1 + 3F.2 — Mobile Navigation and Journey View** (implemented and verified, but uncommitted on `main`, awaiting owner review). Stage 3E (persistent IndexedDB knowledge caching, including 3E.7 and the F1 spoiler-safe Structured Knowledge fix) is committed as `d218b8a`; `HEAD` equals `origin/main`. Audit Batch 2 and the Browser QA Corrections are committed as `10bde87`.
+- **Immediate next task**: owner review / commit decision for Stage 3F.1–3F.2 (see [docs/PENDING_TASKS.md](docs/PENDING_TASKS.md) for its limitations); then Stage 3F.3 (touch-friendly graph). Do not start a new stage unprompted.
 - **Detailed docs**:
   - [docs/HANDOVER.md](docs/HANDOVER.md) — Git state, setup, and recommended first actions
   - [docs/PENDING_TASKS.md](docs/PENDING_TASKS.md) — QA correction status, behaviour changes, and known limitations

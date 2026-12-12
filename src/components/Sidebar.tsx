@@ -1,16 +1,7 @@
 import { NavLink } from 'react-router-dom';
-import {
-  Bookmark,
-  Compass,
-  GitBranch,
-  Home,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Sparkles,
-  User,
-  X,
-} from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import { NAV_ITEMS } from './navItems';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -18,15 +9,6 @@ interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
-
-const NAV_ITEMS = [
-  { to: '/', label: 'Home', icon: Home, end: true },
-  { to: '/explore', label: 'Explore', icon: Compass },
-  { to: '/trails', label: 'My Trails', icon: GitBranch },
-  { to: '/saved', label: 'Saved', icon: Bookmark },
-  { to: '/challenges', label: 'Challenges', icon: Sparkles },
-  { to: '/profile', label: 'Profile', icon: User },
-];
 
 export function Sidebar({
   collapsed,
@@ -47,8 +29,8 @@ export function Sidebar({
 
       <aside
         aria-label="Primary navigation"
-        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-white/[0.07] bg-[#12151B] transition-all duration-200 ease-out md:static md:translate-x-0 ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-white/[0.07] bg-[#12151B] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] transition-all duration-200 ease-out md:static md:translate-x-0 md:p-0 ${
+          mobileOpen ? 'translate-x-0' : 'invisible -translate-x-full md:visible'
         } ${collapsed ? 'w-[72px]' : 'w-64'}`}
       >
         {/* Top brand header */}
@@ -64,7 +46,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={onCloseMobile}
-            className="rounded-lg p-1.5 text-[#9CA3AF] hover:bg-[#1A1E26] hover:text-[#F2EFE9] md:hidden"
+            className="flex h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] hover:bg-[#1A1E26] hover:text-[#F2EFE9] md:hidden"
             aria-label="Close navigation menu"
           >
             <X className="h-4 w-4" />
@@ -72,7 +54,7 @@ export function Sidebar({
         </div>
 
         {/* Navigation links */}
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        <nav aria-label="All sections" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
           {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
@@ -81,7 +63,7 @@ export function Sidebar({
               onClick={onCloseMobile}
               title={collapsed ? label : undefined}
               className={({ isActive }) =>
-                `group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                `group flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                   collapsed ? 'justify-center px-2' : ''
                 } ${
                   isActive

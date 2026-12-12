@@ -1,6 +1,6 @@
 # Wonder — Technical Architecture
 
-This document reflects the **actual current codebase** on `main` (Audit Batch 2 and the Independent Browser QA Corrections are committed as `10bde87`; Stage 3E, persistent knowledge caching, is complete but uncommitted). Planned features are excluded or explicitly marked as not yet implemented.
+This document reflects the **actual current codebase** on `main` (Audit Batch 2 and the Independent Browser QA Corrections are committed as `10bde87`, Stage 3E persistent knowledge caching as `d218b8a`; Stage 3F.1–3F.2, mobile navigation and the Journey view, is implemented but uncommitted). Planned features are excluded or explicitly marked as not yet implemented.
 
 ---
 
@@ -10,34 +10,45 @@ src/
 ├── components/
 │   ├── BrandMark.tsx               # Original SVG 4-point discovery star + orbital logo
 │   ├── EmptyState.tsx              # Reusable empty-state card (Trails / Saved)
+│   ├── ExplorationViewSwitch.tsx   # Graph / Journey switch (aria-pressed buttons, 44 px targets below 768 px)
 │   ├── KnowledgeStorageSection.tsx # Profile → Knowledge Storage: real size/limit/items/mode, confirmed Clear
+│   ├── MobileBottomNav.tsx         # Bottom navigation below 768 px (in the layout's flex column, safe-area padded)
 │   ├── SearchSuggestions.tsx       # Debounced accessible listbox with spoiler redaction + reviewed-safe badge + expired-saved-copy note
+│   ├── navItems.ts                 # Shared nav item list (Challenges is secondary: drawer only on mobile)
 │   ├── Sidebar.tsx                 # Collapsible navigation + mobile drawer
 │   ├── TopicCard.tsx               # Homepage curated discovery card
 │   ├── TopicLookupRecovery.tsx     # Failed-lookup screen: editable query, Edit search / Retry, suggestions, curated alternatives
 │   ├── TopicVisual.tsx             # Geometric SVG motifs for curated cards
+│   ├── journey/
+│   │   └── JourneyView.tsx         # Journey view: one topic, grouped related-topic cards, path/breadcrumbs. Presentational; no knowledge state
 │   └── graph/
 │       ├── KnowledgeGraphCanvas.tsx # React Flow canvas, ELK/incremental layout, safe-area fit, zoom-band tracking
+│       ├── SourceAttribution.tsx    # Source & Attribution block (shared by the panel and Journey)
+│       ├── TopicDetailParts.tsx     # TopicThumbnail, LazyDetailsStatus, ExpandConnectionsControl (shared)
 │       ├── TopicGraphEdge.tsx       # Node-aware routed edges + arrows + zoom-aware labels
 │       ├── TopicGraphNode.tsx       # Custom node card + expansion status button + reviewed-safe marker
 │       ├── TopicInfoPanel.tsx       # Slide-over/side panel: details, edge inspect + evidence, spoiler-redacted Structured Knowledge, Connected in Graph
-│       └── graphViewContext.ts      # React context: current zoom band + hovered edge (no prop drilling through React Flow)
+│       ├── graphViewContext.ts      # React context: current zoom band + hovered edge (no prop drilling through React Flow)
+│       └── modeBadge.ts             # getModeBadge() (shared by the panel and Journey)
 ├── data/
 │   ├── graphs.ts                   # Curated datasets (Black Holes, One Piece) + fallback builder
 │   ├── topics.ts                   # 6 SAMPLE_TOPICS, recent explorations, sample challenges
 │   └── lorePacks/                  # Lazy-loaded bundled packs (onePiecePack.ts, greekMythologyPack.ts)
 ├── hooks/
+│   ├── useExplorationView.ts       # Active view (Journey/Graph) from viewport class + stored explicit choice
 │   └── useLocalStorage.ts          # Graceful localStorage state hook
 ├── layouts/
-│   └── AppLayout.tsx               # Sidebar + mobile top bar + <Outlet />
+│   └── AppLayout.tsx               # Sidebar + mobile top bar + <Outlet /> + bottom nav; 100dvh, safe-area aware
 ├── pages/                          # HomePage, ExplorePage, TrailsPage, SavedPage, ChallengesPage, ProfilePage
 ├── services/knowledge/             # Core knowledge & graph engine (see Section 3)
-├── types/                          # discovery.ts, graph.ts, knowledge.ts, lorePack.ts
+├── types/                          # discovery.ts, explore.ts (panel/lazy-detail state shapes), graph.ts, knowledge.ts, lorePack.ts
 └── utils/
     ├── edgeRouting.ts              # Pure geometry: boundary points, node-aware detours, label placement, arrowheads
     ├── elkLayout.ts                # ELK radial layout for initial graph & Reorganize Graph
     ├── graphAccessibility.ts       # Spoiler-safe aria-labels for nodes and edges (never ids or hidden titles)
+    ├── explorationView.ts          # Pure view-preference logic: defaults, validated storage, per-viewport-class choice
     ├── incrementalLayout.ts        # Outward sector placement & collision avoidance
+    ├── journeyTrail.ts             # Pure Journey path operations: visit, back, jump, return to root, resolve
     └── zoomLabelPolicy.ts          # Pure semantic-zoom policy: bands, hysteresis, per-edge label visibility
 ```
 
@@ -51,7 +62,7 @@ Routes configured in `src/App.tsx` via `react-router-dom`:
 - `/challenges` → static sample data (no progress tracking).
 - `/profile` → **functional** settings page (default exploration mode and spoiler policy, persisted to localStorage).
 
-**State Management**: Local React state (`useState`, `useRef`, `useMemo`, `useCallback`) inside `ExplorePage` and `ExploreWorkspace`, URL search params (`useSearchParams`), and `useLocalStorage` for four keys: `rh.spoilerPolicy` (`'balanced'` default), `rh.explorationMode`, `rh.recentExplorations`, `rh.sidebarCollapsed`. No Redux/Zustand, no backend. Retrieved knowledge is cached in IndexedDB (see "Persistent knowledge cache" in Section 3); the cache writes one localStorage key, `wonder.knowledgeCache.clearPending`, only while a clear is pending.
+**State Management**: Local React state (`useState`, `useRef`, `useMemo`, `useCallback`) inside `ExplorePage` and `ExploreWorkspace`, URL search params (`useSearchParams`), and `useLocalStorage` for four keys: `rh.spoilerPolicy` (`'balanced'` default), `rh.explorationMode`, `rh.recentExplorations`, `rh.sidebarCollapsed`. The Graph/Journey choice adds one more key, `wonder.explorationView` (versioned, validated, one entry per viewport class), written only when the person picks a view. No Redux/Zustand, no backend. Retrieved knowledge is cached in IndexedDB (see "Persistent knowledge cache" in Section 3); the cache writes one localStorage key, `wonder.knowledgeCache.clearPending`, only while a clear is pending.
 
 ---
 
@@ -99,7 +110,20 @@ Routes configured in `src/App.tsx` via `react-router-dom`:
 
 ---
 
-## 5. Testing & Dependencies
-- **Tests (`tests/*.test.ts`)**: Run via `node --test` (Node v26 native ESM + TS type-stripping; not type-checked by `tsc -b`). `tests/spoilerAudit.test.ts` and `tests/browserQaCorrections.test.ts` use `vite` `createServer` + `ssrLoadModule` with `react-dom/server` (`renderToStaticMarkup`) for component-level rendering tests. `knowledgeCache.test.ts` runs against a deterministic fake IndexedDB (`tests/helpers/fakeIndexedDb.ts`, with failure injection), and the provider tests (`wikipediaCache`, `wikidataCache`, `knowledgeDelivery`, `knowledgeStorage`, `cachingMilestone`) share `tests/helpers/providerHarness.ts` (scripted `fetch`, controllable clock, fake-IndexedDB-backed cache). `browserQaCorrections.test.ts` builds the One Piece dataset **offline** (bundled lore pack + a fixture standing in for the Wikidata enrichment), so it is deterministic and needs no network.
+## 5. Exploration Views (Graph and Journey)
+Graph and Journey are two presentations of **one** workspace. `ExploreWorkspace` (inside `ExplorePage.tsx`) remains the only owner of exploration state; nothing is duplicated, and there is no second retrieval or graph engine.
+- **Shared by both views**: nodes and relationships, the selected topic, expanded nodes, per-node expansion status and in-flight requests, perspective and category filters, spoiler policy and individual reveals, lazy topic details and their cache, cached-knowledge freshness, and the loading / error / recovery states. The loading pill and error card come from one function (`renderStatusOverlays`), positioned for whichever view is active.
+- **Journey data (`journeyModel.ts`, pure)**: `buildJourneyConnections` starts from `buildConnectedEntries` over the already-filtered ("visible") nodes and edges, so a relationship removed by the perspective or category filter can never become a card, then groups cards per connected topic. Spoiler redaction is applied once here (hidden title, category, snippet and relationship label are replaced; `revealIds` says what a Reveal control reveals), so the view cannot leak what the model withheld. `describeJourneyConnections` says what an empty or incomplete list means (loading, filtered, failed, unexplored, exhausted, no source, partial): partial results are never reported as "no connections". `buildJourneyBreadcrumbs` redacts hidden steps.
+- **Shared presentation rules**: `resolveTopicPresentation` (`topicPresentation.ts`) decides summary (including Cautious's reviewed-wording substitute), live-image suppression, sources, licences, freshness and classification note for the selected topic. `TopicInfoPanel` and `JourneyView` both call it and share `SourceAttribution`, `TopicThumbnail`, `LazyDetailsStatus` and `ExpandConnectionsControl`.
+- **Path**: `journeyTrail.ts` keeps an array of node ids (root first, capped at 30) in `useState`. Choosing a card or a graph node appends; Back and breadcrumbs only shorten the trail, never touch discovered nodes; `resolveTrail` drops ids whose node no longer exists. Visited topics are never auto-expanded.
+- **View selection**: `useExplorationView` returns `{ view, setView, viewport }`. "Mobile" is `< 768px` (`DESKTOP_MEDIA_QUERY`, the Tailwind `md` breakpoint where the static sidebar takes over), read through `matchMedia` and `useSyncExternalStore` (server snapshot: desktop). Defaults are Journey on mobile and Graph on desktop; an explicit choice is stored per class in `wonder.explorationView` (`{version:1, mobile?, desktop?}`; malformed, foreign or wrong-version data is ignored; storage errors are swallowed).
+- **Keeping the graph alive**: the canvas wrapper is rendered once Graph has been shown (`renderGraph = graphMounted || view === 'graph'`, derived during render) and thereafter only parked while Journey is active — `invisible pointer-events-none absolute inset-0`, `aria-hidden`, and `inert` (React Flow sets `visibility: visible` on its nodes, which would otherwise leave them keyboard-focusable). It is never unmounted by a switch, so node positions, the camera and the layout survive, and the ELK layout is not re-run. A session that only ever uses Journey never mounts it. The info panel is Graph-only; Journey shows the same facts inline.
+- **Mobile shell**: `MobileBottomNav` sits in `AppLayout`'s flex column (not floating), so content is never covered; `AppLayout` uses `100dvh` and `env(safe-area-inset-*)`; `Sidebar` is a drawer below 768 px and is not focusable while closed. A "Filters" disclosure (`aria-expanded`, `aria-controls`) collapses the perspective / spoiler / category groups below 768 px.
+- **Known limits**: see M1–M10 in [PENDING_TASKS.md](PENDING_TASKS.md).
+
+---
+
+## 6. Testing & Dependencies
+- **Tests (`tests/*.test.ts`)**: Run via `node --test` (Node v26 native ESM + TS type-stripping; not type-checked by `tsc -b`). `tests/spoilerAudit.test.ts` and `tests/browserQaCorrections.test.ts` use `vite` `createServer` + `ssrLoadModule` with `react-dom/server` (`renderToStaticMarkup`) for component-level rendering tests. `knowledgeCache.test.ts` runs against a deterministic fake IndexedDB (`tests/helpers/fakeIndexedDb.ts`, with failure injection), and the provider tests (`wikipediaCache`, `wikidataCache`, `knowledgeDelivery`, `knowledgeStorage`, `cachingMilestone`) share `tests/helpers/providerHarness.ts` (scripted `fetch`, controllable clock, fake-IndexedDB-backed cache). `explorationViewState.test.ts` (view preference, trail, one structural guard) and `journeyView.test.ts` (Journey model and server-rendered view, including parity with the info panel) cover Stage 3F; there is no DOM in `node --test`, so live state preservation while switching views is verified in a browser, not by tests. `browserQaCorrections.test.ts` builds the One Piece dataset **offline** (bundled lore pack + a fixture standing in for the Wikidata enrichment), so it is deterministic and needs no network.
 - **Dependencies**: `@xyflow/react`, `elkjs`, `lucide-react`, `react`, `react-dom`, `react-router-dom`. Dev: `vite`, `@vitejs/plugin-react`, `tailwindcss`, `@tailwindcss/vite`, `typescript`, `oxlint`, `@types/*`. Zero paid APIs or external SDKs. No dependency was added by the Browser QA Corrections.
 - **Bundle**: one ~2.14 MB JS chunk (lore packs are lazy chunks); Vite's 500 kB warning is expected and unaddressed.

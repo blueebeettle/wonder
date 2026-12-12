@@ -1,8 +1,20 @@
 # Pending Tasks & Known Limitations
 
-## Status: Stage 3E (Persistent Knowledge Caching) — **complete through 3E.7, uncommitted, awaiting owner review**
+## Status: Stage 3F.1 + 3F.2 (mobile navigation and Journey View) — **implemented, uncommitted, awaiting owner review**
 
-Stages 3E.1–3E.7 are implemented and verified (274/274 tests, `tsc -b`, lint and build clean; real-browser check against actual IndexedDB). **Nothing from Stage 3E is committed or pushed.** See [HANDOVER.md](HANDOVER.md) for the verification record and [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md) for the stage summaries. Next: owner review → commit decision; then Stage 3F per [ROADMAP.md](ROADMAP.md). Do not start a new stage unprompted.
+Stage 3F.1–3F.2 are implemented and verified (333/333 tests, `tsc -b`, lint and build clean; real-browser checks at 1366, 768, 375 and 320 px — emulated viewports, not a physical device). **Nothing from Stage 3F is committed or pushed.** Stage 3E (persistent caching, 3E.1–3E.7, including the F1 spoiler fix) is committed as `d218b8a`, and `HEAD` equals `origin/main`. See [HANDOVER.md](HANDOVER.md) for the verification record and [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md) for the stage summary. Next: owner review → commit decision; then Stage 3F.3 per [ROADMAP.md](ROADMAP.md). Do not start a new stage unprompted.
+
+### Stage 3F limitations (honest list)
+- **M1.** **Emulated, not physical.** Touch sizing, safe areas and the drawer were checked in a resized desktop browser pane. No physical touch device, no real notch / home-indicator (`env(safe-area-inset-*)` is 0 in emulation), no Safari/iOS, no screen reader.
+- **M2.** **Tablets use desktop density.** The mobile/desktop split is the existing 768 px breakpoint; from 768 px up the sidebar is static and controls are compact (25–29 px high). A 768 px-wide touch tablet therefore gets the desktop shell. Revisit in 3F.3.
+- **M3.** **Journey has no relationship-evidence inspector.** The graph panel lets you inspect an edge and its grouped claims; Journey shows the relationship labels and "N claims" but not the per-claim provenance.
+- **M4.** **The path is session-only.** The Journey path is not restored after a reload (the view *preference* is). No persistent trails or bookmarks (Stage 5). The trail keeps the root and the newest 30 steps.
+- **M5.** **Returning to Graph does not re-centre the camera** (deliberate, so positions and zoom are preserved). The selected node may therefore be off-screen after navigating in Journey; topics discovered meanwhile are announced by the existing "New branch added outside view" control.
+- **M6.** **The parked graph stays mounted.** Once Graph has been shown, its React Flow instance remains in the DOM (inert, `aria-hidden`, invisible) while Journey is active, which costs some memory on a large exploration. A mobile session that only uses Journey never mounts it.
+- **M7.** **A background click no longer clears the loaded details of the last selected topic.** `loadLazyDetailsForNode('')` is now a no-op, so a pane click cannot cancel or blank a valid in-flight detail request; the previously selected topic's details stay until another topic is chosen. (Previously a pane click cleared them.)
+- **M8.** **A pre-existing leak was fixed in passing**: the Graph's "Selected node … hidden by filter" bar named the selected topic even when it was spoiler-hidden; it now shows "Spoiler hidden topic".
+- **M9.** **Inline licence links inside the attribution sentence** remain smaller than 44 px (they sit in running text); the separate "Read article" / "View entity" links are 44 px high on mobile.
+- **M10.** **Tests cannot prove live state preservation.** There is no DOM in `node --test`. Journey's data model, redaction, trail and preference logic are unit-tested, Journey is render-tested, and one source-level structural guard pins the one-canvas / one-workspace / inert-when-parked design; that the real workspace keeps its state while the view switches was verified only by hand in a browser.
 
 ### Caching limitations (Stage 3E, honest list)
 - **C1.** **No service worker and no fully offline application launch.** Saved *knowledge* survives failed Wikipedia/Wikidata requests, but the app's own HTML/JS must still be loadable. Image thumbnails are not cached by Wonder.
@@ -17,7 +29,7 @@ Stages 3E.1–3E.7 are implemented and verified (274/274 tests, `tsc -b`, lint a
 - **C10.** **Offline classification can be less specific.** When type-hierarchy data cannot be fetched and is not saved, an entity can be classified from fewer claims; it is flagged partial, never guessed.
 
 ### Findings from the 3E.7 browser check
-- **F1 (fixed after 3E.7; uncommitted).** The info panel's "Structured Knowledge" list ignored the spoiler policy: under Cautious the graph redacted unreviewed characters but the panel still named them (unchanged since `10bde87`, not caused by caching). It now follows the same protection as the graph and "Connected in Graph" (`resolveStructuredRelationshipRedaction`, `tests/structuredKnowledgeSpoilers.test.ts`). Known limits of the fix: a target that is not in the graph is judged as unreviewed (hidden in Cautious) and has no Reveal control; revealing a node names it here but its relationship stays "Hidden relationship" until that edge is revealed, exactly as in "Connected in Graph".
+- **F1 (fixed after 3E.7; committed in `d218b8a`).** The info panel's "Structured Knowledge" list ignored the spoiler policy: under Cautious the graph redacted unreviewed characters but the panel still named them (unchanged since `10bde87`, not caused by caching). It now follows the same protection as the graph and "Connected in Graph" (`resolveStructuredRelationshipRedaction`, `tests/structuredKnowledgeSpoilers.test.ts`). Known limits of the fix: a target that is not in the graph is judged as unreviewed (hidden in Cautious) and has no Reveal control; revealing a node names it here but its relationship stays "Hidden relationship" until that edge is revealed, exactly as in "Connected in Graph".
 
 ---
 
@@ -70,5 +82,5 @@ All six findings from the independent ChatGPT Cloud Browser review (`1363 × 936
 ---
 
 ## Deferred Scope (do not implement without a new stage)
-- **Mobile Journey View, mobile navigation, focus mode, touch-friendly graph controls, collapsible panels** — approved long-term direction (Stages **3F.1–3F.3**); explicitly *not* part of Browser QA corrections.
+- **Focus mode, touch-friendly graph controls, collapsible bottom sheets, full-screen graph** — Stage **3F.3**. (Mobile navigation and the Journey view were delivered in 3F.1–3F.2.)
 - Wonder Reader, bookmarks/trails, AI features, background refresh and a service worker — see [ROADMAP.md](ROADMAP.md).

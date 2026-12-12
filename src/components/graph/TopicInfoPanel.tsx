@@ -3,41 +3,43 @@ import {
   AlertTriangle,
   ArrowRight,
   Bookmark,
-  Check,
   Database,
   ExternalLink,
   Eye,
   GitCommitHorizontal,
   Loader2,
-  Plus,
-  RefreshCw,
   ShieldAlert,
   X,
 } from 'lucide-react';
-import {
-  describeIncompleteness,
-  describeKnowledgeFreshness,
-  type KnowledgeFreshnessNotice,
-} from '../../services/knowledge/knowledgeFreshness';
+import { describeIncompleteness } from '../../services/knowledge/knowledgeFreshness';
+import { resolveTopicPresentation } from '../../services/knowledge/topicPresentation';
 import { getRelationshipEvidence } from '../../services/knowledge/relationshipGrouping';
 import {
   describeSpoilerStatus,
   resolveStructuredRelationshipRedaction,
   SPOILER_DISCLAIMER,
-  selectSpoilerSafeSummary,
 } from '../../services/knowledge/spoilerPolicy';
 import type {
+  LazyNodeDetailsState,
+  WikidataPanelState,
+} from '../../types/explore';
+import type {
   CanonStatus,
-  ContentMode,
   KnowledgeTopic,
   SpoilerPolicy,
-  WikidataEnrichmentResult,
 } from '../../types/knowledge';
 import type {
   GraphConceptNode,
   GraphRelationshipEdge,
   NodeExpansionStatus,
 } from '../../types/graph';
+import { getModeBadge } from './modeBadge';
+import { SourceAttribution } from './SourceAttribution';
+import {
+  ExpandConnectionsControl,
+  LazyDetailsStatus,
+  TopicThumbnail,
+} from './TopicDetailParts';
 
 interface ConnectedNodeEntry {
   node: GraphConceptNode;
@@ -45,28 +47,7 @@ interface ConnectedNodeEntry {
   edgeId: string;
 }
 
-export interface WikidataPanelState {
-  status: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error';
-  data: WikidataEnrichmentResult | null;
-  error: string | null;
-}
-
-export interface LazyNodeDetailsState {
-  nodeId: string;
-  status:
-    | 'idle'
-    | 'loading'
-    | 'ready'
-    | 'wikidata-only'
-    | 'disambiguation'
-    | 'unresolved'
-    | 'error';
-  topic?: KnowledgeTopic;
-  wikidataDescription?: string;
-  wikidataUrl?: string;
-  note?: string;
-  error?: string;
-}
+export type { LazyNodeDetailsState, WikidataPanelState };
 
 interface TopicInfoPanelProps {
   selectedNode: GraphConceptNode;
@@ -169,25 +150,6 @@ function formatCanonLabel(status: CanonStatus): string {
   if (status === 'interpretive') return 'Interpretive (Myth/Tradition)';
   if (status === 'not-applicable') return 'Not Applicable';
   return 'Unknown';
-}
-
-function getModeBadge(mode: ContentMode, customLabel?: string) {
-  if (mode === 'fictional') {
-    return {
-      label: customLabel || 'Fictional',
-      className: 'bg-[#8B7CF6]/15 text-[#A89CF8]',
-    };
-  }
-  if (mode === 'real-world') {
-    return {
-      label: customLabel || 'Real World',
-      className: 'bg-[#38BDF8]/12 text-[#7DD3FC]',
-    };
-  }
-  return {
-    label: customLabel || 'Unconfirmed',
-    className: 'bg-white/[0.08] text-[#D1D5DB]',
-  };
 }
 
 export function TopicInfoPanel({
@@ -464,108 +426,33 @@ export function TopicInfoPanel({
     );
   }
 
-  const isRetrievedRoot =
-    Boolean(knowledgeTopic) &&
-    (selectedNode.id === knowledgeTopic?.id ||
-      Boolean(
-        knowledgeTopic?.wikidataId &&
-          selectedNode.id === knowledgeTopic.wikidataId
-      ));
-  const enrichment = isRetrievedRoot ? wikidataState?.data : null;
-
-  const isLazyReady =
-    !isRetrievedRoot &&
-    lazyNodeDetails?.nodeId === selectedNode.id &&
-    lazyNodeDetails.status === 'ready' &&
-    lazyNodeDetails.topic;
-
-  const effectiveMode: ContentMode = enrichment
-    ? enrichment.contentMode
-    : isLazyReady && lazyNodeDetails?.topic
-      ? lazyNodeDetails.topic.mode
-      : selectedNode.mode;
-
-  const modeBadge = getModeBadge(
-    effectiveMode,
-    enrichment?.classificationLabel
-  );
-
-  const liveSummary = isLazyReady && lazyNodeDetails?.topic
-    ? lazyNodeDetails.topic.summary
-    : !isRetrievedRoot &&
-        lazyNodeDetails?.nodeId === selectedNode.id &&
-        lazyNodeDetails.wikidataDescription
-      ? lazyNodeDetails.wikidataDescription
-      : selectedNode.summary;
-
-  // Live Wikipedia/Wikidata text was never spoiler-reviewed: in Cautious mode a reviewed entry shows its
-  // reviewed wording instead (and its live image stays out of view).
-  const safeSummary = selectSpoilerSafeSummary({
-    policy: spoilerPolicy,
-    spoilerStatus: selectedNode.spoilerStatus,
-    summary: liveSummary,
-    reviewedSummary: selectedNode.reviewedSummary,
+  // One shared derivation (also used by the Journey view) decides the summary, imagery, sources and freshness.
+  const presentation = resolveTopicPresentation({
+    selectedNode,
+    knowledgeTopic,
+    wikidataState,
+    lazyNodeDetails,
+    spoilerPolicy,
     isFictionalContext,
   });
+  const {
+    isRetrievedRoot,
+    enrichment,
+    summary: safeSummary,
+    wikipediaSource: activeWikipediaSource,
+    wikidataSource: activeWikidataSource,
+    loreSource: activeLoreSource,
+    wikipediaFreshness,
+    wikidataFreshness,
+    thumbnail: activeThumbnail,
+    classificationNote,
+  } = presentation;
+  const modeBadge = getModeBadge(
+    presentation.effectiveMode,
+    enrichment?.classificationLabel
+  );
   const displaySummary = safeSummary.text;
   const spoilerStatusInfo = describeSpoilerStatus(selectedNode.spoilerStatus);
-  const hideLiveMedia =
-    isFictionalContext &&
-    spoilerPolicy === 'cautious' &&
-    selectedNode.spoilerStatus === 'reviewed-safe';
-
-  const activeWikipediaSource = isRetrievedRoot
-    ? knowledgeTopic?.sources.find((s) => s.provider === 'wikipedia') ??
-      knowledgeTopic?.sources[0]
-    : isLazyReady
-      ? lazyNodeDetails?.topic?.sources[0]
-      : selectedNode.summarySource?.provider === 'wikipedia'
-        ? selectedNode.summarySource
-        : undefined;
-
-  const activeWikidataSource = isRetrievedRoot
-    ? enrichment?.entity.source ?? selectedNode.entitySource
-    : selectedNode.entitySource ??
-      (selectedNode.source?.provider === 'wikidata'
-        ? selectedNode.source
-        : undefined);
-
-  // What, if anything, to say about where this knowledge came from: nothing for live or recently saved data,
-  // a quiet dated tag for an older saved copy, an explicit warning for an expired copy served after a failure.
-  const wikipediaFreshness: KnowledgeFreshnessNotice =
-    describeKnowledgeFreshness(
-      isRetrievedRoot
-        ? knowledgeTopic?.delivery
-        : isLazyReady
-          ? lazyNodeDetails?.topic?.delivery
-          : undefined,
-      { source: 'Wikipedia' }
-    );
-  const wikidataFreshness: KnowledgeFreshnessNotice =
-    describeKnowledgeFreshness(
-      isRetrievedRoot
-        ? (enrichment?.delivery ?? enrichment?.entity.delivery)
-        : undefined,
-      { source: 'Wikidata' }
-    );
-
-  const activeLoreSource =
-    selectedNode.loreSource ??
-    (selectedNode.source?.provider === 'lore-pack'
-      ? selectedNode.source
-      : undefined);
-
-  const activeThumbnail = hideLiveMedia
-    ? undefined
-    : isRetrievedRoot
-      ? knowledgeTopic?.thumbnail
-      : isLazyReady
-        ? lazyNodeDetails?.topic?.thumbnail
-        : undefined;
-
-  const classificationNote =
-    enrichment?.classificationNote ??
-    (isRetrievedRoot ? knowledgeTopic?.classificationNote : undefined);
 
   if (isNodeSpoilerHidden) {
     return (
@@ -688,76 +575,17 @@ export function TopicInfoPanel({
         )}
 
         {activeThumbnail && (
-          <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#0F1115]">
-            <img
-              src={activeThumbnail.url}
-              alt={selectedNode.title}
-              className="max-h-44 w-full object-cover"
-            />
-            {activeThumbnail.licenseShortName && (
-              <div className="border-t border-white/[0.06] bg-[#15181E] px-3 py-1.5 text-[10px] text-[#9CA3AF]">
-                Image license:{' '}
-                {activeThumbnail.licenseUrl ? (
-                  <a
-                    href={activeThumbnail.licenseUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[#7DD3FC] hover:underline"
-                  >
-                    {activeThumbnail.licenseShortName}
-                  </a>
-                ) : (
-                  activeThumbnail.licenseShortName
-                )}
-              </div>
-            )}
-          </div>
+          <TopicThumbnail thumbnail={activeThumbnail} alt={selectedNode.title} />
         )}
 
         {/* Lazy details loading/status for connected Wikidata nodes */}
         {!isRetrievedRoot &&
           lazyNodeDetails &&
           lazyNodeDetails.nodeId === selectedNode.id && (
-            <>
-              {lazyNodeDetails.status === 'loading' && (
-                <div className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-[#181C24] px-3 py-2 text-xs text-[#9CA3AF]">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#38BDF8]" />
-                  <span>Loading summary from Wikipedia & Wikidata…</span>
-                </div>
-              )}
-              {lazyNodeDetails.status === 'wikidata-only' && (
-                <p className="rounded-xl border border-white/[0.07] bg-[#181C24] px-3 py-2 text-[11px] text-[#9CA3AF]">
-                  Wikidata-only entity — no English Wikipedia article is linked.
-                </p>
-              )}
-              {lazyNodeDetails.status === 'disambiguation' && (
-                <p className="rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-[11px] text-amber-200">
-                  {lazyNodeDetails.note ??
-                    'Matches a Wikipedia disambiguation page — canonical identity is unresolved.'}
-                </p>
-              )}
-              {lazyNodeDetails.status === 'unresolved' && (
-                <p className="rounded-xl border border-white/[0.07] bg-[#181C24] px-3 py-2 text-[11px] text-[#9CA3AF]">
-                  {lazyNodeDetails.note ??
-                    'No linked Wikipedia or Wikidata entry was found for this node.'}
-                </p>
-              )}
-              {lazyNodeDetails.status === 'error' && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
-                  <span>{lazyNodeDetails.error ?? 'Failed to load details.'}</span>
-                  {onRetryLazyNodeDetails && (
-                    <button
-                      type="button"
-                      onClick={() => onRetryLazyNodeDetails(selectedNode.id)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-[#1A1E26] px-2 py-1 text-[11px] text-[#F2EFE9]"
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                      Retry
-                    </button>
-                  )}
-                </div>
-              )}
-            </>
+            <LazyDetailsStatus
+              details={lazyNodeDetails}
+              onRetry={onRetryLazyNodeDetails}
+            />
           )}
 
         <p className="text-sm leading-relaxed text-[#9CA3AF]">
@@ -785,71 +613,14 @@ export function TopicInfoPanel({
         )}
 
         {canExpand && (
-          <div className="space-y-1.5">
-            <button
-              type="button"
-              disabled={
-                expansionStatus === 'loading' ||
-                expansionStatus === 'expanded' ||
-                expansionStatus === 'exhausted' ||
-                graphLimitReached
-              }
-              onClick={() => onExpandNode(selectedNode.id)}
-              className={`inline-flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-medium transition-colors ${
-                expansionStatus === 'expanded'
-                  ? 'cursor-default border-[#38BDF8]/25 bg-[#38BDF8]/10 text-[#7DD3FC]'
-                  : expansionStatus === 'loading'
-                    ? 'cursor-wait border-[#8B7CF6]/40 bg-[#8B7CF6]/15 text-[#A89CF8]'
-                    : expansionStatus === 'exhausted' || graphLimitReached
-                      ? 'cursor-default border-white/[0.07] bg-white/[0.03] text-[#6B7280]'
-                      : expansionStatus === 'failed'
-                        ? 'border-amber-400/40 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20'
-                        : 'border-[#8B7CF6]/45 bg-[#8B7CF6]/15 text-[#F2EFE9] hover:bg-[#8B7CF6]/25'
-              }`}
-            >
-              {expansionStatus === 'loading' && (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Expanding Connections…
-                </>
-              )}
-              {expansionStatus === 'expanded' && (
-                <>
-                  <Check className="h-3.5 w-3.5" />
-                  Connections Expanded
-                </>
-              )}
-              {expansionStatus === 'exhausted' && (
-                <span>No Further Connections Available</span>
-              )}
-              {expansionStatus === 'failed' && (
-                <>
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Retry Expansion
-                </>
-              )}
-              {expansionStatus === 'unexpanded' && (
-                <>
-                  <Plus className="h-3.5 w-3.5" />
-                  {graphLimitReached
-                    ? 'Graph Node Limit Reached'
-                    : 'Expand Connections'}
-                </>
-              )}
-            </button>
-
-            {expansionStatus === 'failed' && expansionError && (
-              <p className="text-[11px] text-amber-300/90">{expansionError}</p>
-            )}
-            {expansionStatus === 'expanded' && expansionNote && (
-              <p
-                data-expansion-note="partial"
-                className="text-[11px] text-amber-300/90"
-              >
-                {expansionNote}
-              </p>
-            )}
-          </div>
+          <ExpandConnectionsControl
+            nodeId={selectedNode.id}
+            status={expansionStatus}
+            graphLimitReached={graphLimitReached}
+            error={expansionError}
+            note={expansionNote}
+            onExpand={onExpandNode}
+          />
         )}
 
         {/* Fictional Universe & Continuity Metadata */}
@@ -1103,167 +874,14 @@ export function TopicInfoPanel({
         )}
 
         {/* Source & Attribution */}
-        {(activeWikipediaSource ||
-          activeWikidataSource ||
-          activeLoreSource ||
-          selectedNode.source) && (
-          <div className="rounded-xl border border-white/[0.07] bg-[#181C24] p-3.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-[#F2EFE9]">
-                Source & Attribution
-              </span>
-              {selectedNode.wikidataId && (
-                <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#9CA3AF]">
-                  {selectedNode.wikidataId}
-                </span>
-              )}
-            </div>
-
-            {activeLoreSource && (
-              <div className="mt-2.5 space-y-1.5 text-[#9CA3AF]">
-                <p>
-                  Lore Pack:{' '}
-                  <span className="text-[#F2EFE9]">
-                    {activeLoreSource.title}
-                  </span>
-                </p>
-                {activeLoreSource.license && (
-                  <p>
-                    Pack license:{' '}
-                    {activeLoreSource.licenseUrl ? (
-                      <a
-                        href={activeLoreSource.licenseUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[#7DD3FC] hover:underline"
-                      >
-                        {activeLoreSource.license}
-                      </a>
-                    ) : (
-                      activeLoreSource.license
-                    )}
-                  </p>
-                )}
-                {activeLoreSource.url && (
-                  <a
-                    href={activeLoreSource.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[#A89CF8] hover:underline"
-                  >
-                    View reference source
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
-              </div>
-            )}
-
-            {activeWikipediaSource && (
-              <div
-                className={`${activeLoreSource ? 'mt-3 border-t border-white/[0.06] pt-2.5' : 'mt-2.5'} space-y-1.5 text-[#9CA3AF]`}
-              >
-                <p>
-                  Summary source:{' '}
-                  <span className="text-[#F2EFE9]">English Wikipedia</span>
-                  {activeWikipediaSource.revisionId && (
-                    <span className="text-[#6B7280]">
-                      {' '}
-                      (rev {activeWikipediaSource.revisionId})
-                    </span>
-                  )}
-                </p>
-                {wikipediaFreshness.kind !== 'none' && (
-                  <p
-                    data-knowledge-freshness={wikipediaFreshness.kind}
-                    className={
-                      wikipediaFreshness.kind === 'stale'
-                        ? 'text-[11px] leading-relaxed text-amber-300/90'
-                        : 'text-[11px] text-[#6B7280]'
-                    }
-                  >
-                    {wikipediaFreshness.text}
-                  </p>
-                )}
-                {activeWikipediaSource.license && (
-                  <p>
-                    Text license:{' '}
-                    {activeWikipediaSource.licenseUrl ? (
-                      <a
-                        href={activeWikipediaSource.licenseUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[#7DD3FC] hover:underline"
-                      >
-                        {activeWikipediaSource.license}
-                      </a>
-                    ) : (
-                      activeWikipediaSource.license
-                    )}
-                  </p>
-                )}
-                {activeWikipediaSource.mediaLicenseNote && (
-                  <p className="text-[11px] leading-relaxed text-[#6B7280]">
-                    {activeWikipediaSource.mediaLicenseNote}
-                  </p>
-                )}
-                {activeWikipediaSource.url && (
-                  <a
-                    href={activeWikipediaSource.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[#8B7CF6] hover:underline"
-                  >
-                    Read article on Wikipedia
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
-              </div>
-            )}
-
-            {activeWikidataSource && (
-              <div
-                className={`${activeWikipediaSource ? 'mt-3 border-t border-white/[0.06] pt-2.5' : 'mt-2.5'} space-y-1.5 text-[#9CA3AF]`}
-              >
-                <p>
-                  Structured entity:{' '}
-                  <span className="text-[#F2EFE9]">Wikidata</span>{' '}
-                  <span className="text-[#6B7280]">(CC0 1.0)</span>
-                </p>
-                {wikidataFreshness.kind === 'saved' && (
-                  <p
-                    data-knowledge-freshness="saved"
-                    className="text-[11px] text-[#6B7280]"
-                  >
-                    {wikidataFreshness.text}
-                  </p>
-                )}
-                {activeWikidataSource.url && (
-                  <a
-                    href={activeWikidataSource.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[#7DD3FC] hover:underline"
-                  >
-                    View entity on Wikidata
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
-              </div>
-            )}
-
-            {!activeWikipediaSource &&
-              !activeWikidataSource &&
-              !activeLoreSource &&
-              selectedNode.source && (
-                <div className="mt-2.5 space-y-1.5 text-[#9CA3AF]">
-                  <p>
-                    Provider:{' '}
-                    <span className="text-[#F2EFE9]">Curated Local Dataset</span>
-                  </p>
-                </div>
-              )}
-          </div>
-        )}
+        <SourceAttribution
+          selectedNode={selectedNode}
+          activeWikipediaSource={activeWikipediaSource}
+          activeWikidataSource={activeWikidataSource}
+          activeLoreSource={activeLoreSource}
+          wikipediaFreshness={wikipediaFreshness}
+          wikidataFreshness={wikidataFreshness}
+        />
 
         {/* Connected nodes in current graph */}
         <div className="border-t border-white/[0.07] pt-5">

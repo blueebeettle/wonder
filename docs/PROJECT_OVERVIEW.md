@@ -32,10 +32,10 @@
 ## 4. Design Philosophy ("Quiet Exploration")
 - **Palette**: Deep charcoal backgrounds (`#101114`, `#12151B`, `#14171D`), elevated surface `#191B21`, warm off-white text (`#F0EFEA` / `#F2EFE9`), muted secondary text (`#999BA5` / `#9CA3AF`), muted violet (`#A78BFA` / `#8B7CF6`) and cyan (`#67D9E8` / `#38BDF8`) accents.
 - **Typography & Craft**: Editorial serif display headings (`font-editorial`), crisp sans body, subtle 1px translucent borders, restrained shadows, no excessive glows or generic AI-dashboard chrome, and `prefers-reduced-motion` support.
-- **Responsive Behaviour**: Collapsible sidebar on desktop (`1280px+`), tablet (`768px`), and mobile (`375px`) slide-over drawer + compact controls. *(Note: a mobile-first Journey View + touch-friendly Graph View is planned for Stages 3F.1–3F.3.)*
+- **Responsive Behaviour**: Collapsible sidebar from `768px`; below that a bottom navigation bar (Home, Explore, My Trails, Saved, Profile) with Challenges in a slide-over drawer, safe-area padding, 44 px touch targets and a collapsible Filters disclosure. Exploration has two views of the same workspace: **Journey** (one topic at a time, default below 768 px) and **Graph** (default from 768 px); the choice is remembered per screen class. *(A touch-friendly Graph View is planned for Stage 3F.3.)*
 
 ---
 
 ## 5. Planned & Intentionally Deferred Features
-- **Planned**: Persistent IndexedDB caching (Stage 3E), mobile-first Journey View & touch-friendly graph (Stages 3F.1–3F.3), **Wonder Reader** full-article reading workspace & connected reading (Stages 4.1–4.3), timelines (Stage 4.4), functional **My Trails** and **Saved** collections (Stage 5 — currently honest empty states in `TrailsPage.tsx` and `SavedPage.tsx`), and strictly optional AI enhancement (Stage 6).
+- **Planned**: touch-friendly graph (Stage 3F.3), **Wonder Reader** full-article reading workspace & connected reading (Stages 4.1–4.3), timelines (Stage 4.4), functional **My Trails** and **Saved** collections (Stage 5 — currently honest empty states in `TrailsPage.tsx` and `SavedPage.tsx`), and strictly optional AI enhancement (Stage 6).
 - **Intentionally Excluded / Deferred**: Backend servers, user authentication, paid APIs, unauthorized fan-wiki scraping, and automatic spoiler-free guarantees.
