@@ -1057,21 +1057,22 @@ test('zoom bands: thresholds at 50% and 80% with hysteresis (no flicker)', () =>
   assert.equal(nextZoomBand('high', 0.35), 'low');
 });
 
-test('label visibility: <50% hides inactive labels, 50–80% emphasises active ones, >80% shows all; selected is always inspectable', () => {
+test('label visibility: <50% hides ordinary & highlighted labels, 50–80% shows active/highlighted only, >80% shows all; selected is always inspectable', () => {
   const inactive = { isSelected: false, isHighlighted: false, isHovered: false, isFocused: false };
   assert.equal(getEdgeLabelVisibility({ band: 'low', ...inactive }), 'hidden');
-  assert.equal(getEdgeLabelVisibility({ band: 'mid', ...inactive }), 'muted');
+  assert.equal(getEdgeLabelVisibility({ band: 'mid', ...inactive }), 'hidden');
   assert.equal(getEdgeLabelVisibility({ band: 'high', ...inactive }), 'full');
 
-  // connected to the selection
-  assert.equal(getEdgeLabelVisibility({ band: 'low', ...inactive, isHighlighted: true }), 'muted');
+  // connected to the selection: hidden in overview (<50%), full in normal exploration (50–80%)
+  assert.equal(getEdgeLabelVisibility({ band: 'low', ...inactive, isHighlighted: true }), 'hidden');
   assert.equal(getEdgeLabelVisibility({ band: 'mid', ...inactive, isHighlighted: true }), 'full');
 
-  // spoiler placeholders carry no information, so they drop out when zoomed out — unless the user is on them
+  // spoiler placeholders drop out when zoomed out or ordinary mid-zoom — unless selected or focused
   assert.equal(getEdgeLabelVisibility({ band: 'low', ...inactive, isHighlighted: true, isPlaceholder: true }), 'hidden');
   assert.equal(getEdgeLabelVisibility({ band: 'low', ...inactive, isHighlighted: true, isPlaceholder: true, isSelected: true }), 'full');
   assert.equal(getEdgeLabelVisibility({ band: 'low', ...inactive, isPlaceholder: true, isFocused: true }), 'full');
-  assert.equal(getEdgeLabelVisibility({ band: 'mid', ...inactive, isHighlighted: true, isPlaceholder: true }), 'full');
+  assert.equal(getEdgeLabelVisibility({ band: 'mid', ...inactive, isHighlighted: true, isPlaceholder: true }), 'hidden');
+  assert.equal(getEdgeLabelVisibility({ band: 'mid', ...inactive, isPlaceholder: true, isSelected: true }), 'full');
 
   for (const band of ['low', 'mid', 'high'] as const) {
     assert.equal(getEdgeLabelVisibility({ band, ...inactive, isSelected: true }), 'full');

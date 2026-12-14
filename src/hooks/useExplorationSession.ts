@@ -4,6 +4,7 @@ import type { TopicLookupFailure } from '../services/knowledge/topicLookup';
 import type { LazyNodeDetailsState } from '../types/explore';
 import type {
   GraphConceptNode,
+  GraphLayoutMode,
   GraphRelationshipEdge,
   NodeExpansionStatus,
 } from '../types/graph';
@@ -35,6 +36,7 @@ export interface ExplorationWorkspaceSnapshot {
   revealedSpoilerIds: string[];
   spoilerDismissed: boolean;
   focusMode: boolean;
+  layoutMode: GraphLayoutMode;
   mobileSheetExpanded: boolean;
   trail: string[];
   lazyDetailsCacheEntries: Array<[string, LazyNodeDetailsState]>;

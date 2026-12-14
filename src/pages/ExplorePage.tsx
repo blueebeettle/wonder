@@ -73,6 +73,7 @@ import { HIDDEN_TOPIC_TITLE } from '../services/knowledge/journeyModel';
 import type { DiscoveryMode } from '../types/discovery';
 import type {
   GraphConceptNode,
+  GraphLayoutMode,
   GraphRelationshipEdge,
   KnowledgeGraphDataset,
   NodeExpansionStatus,
@@ -238,6 +239,9 @@ function ExploreWorkspace({
     if (initialSnapshot) return initialSnapshot.focusMode;
     return typeof window !== 'undefined' ? window.innerWidth < 768 : false;
   });
+  const [layoutMode, setLayoutMode] = useState<GraphLayoutMode>(
+    () => initialSnapshot?.layoutMode ?? 'standard'
+  );
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [mobileSheetExpanded, setMobileSheetExpanded] = useState(
     () => initialSnapshot?.mobileSheetExpanded ?? false
@@ -308,6 +312,7 @@ function ExploreWorkspace({
       revealedSpoilerIds: [...revealedSpoilerIds],
       spoilerDismissed,
       focusMode,
+      layoutMode,
       mobileSheetExpanded,
       trail,
       lazyDetailsCacheEntries: [...lazyDetailsCacheRef.current.entries()],
@@ -329,6 +334,7 @@ function ExploreWorkspace({
       revealedSpoilerIds,
       spoilerDismissed,
       focusMode,
+      layoutMode,
       mobileSheetExpanded,
       trail,
     ]
@@ -743,6 +749,7 @@ function ExploreWorkspace({
     setNodeExpansionStatusMap({});
     setExpansionErrors({});
     setLazyNodeDetails(null);
+    setLayoutMode('standard');
     setTrail(createTrail(dataset.rootTopicId));
   }, [dataset]);
 
@@ -1322,15 +1329,24 @@ function ExploreWorkspace({
           </div>
 
           {!isJourney && (
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 md:hidden">
-              <span className="truncate text-xs font-medium text-[#F2EFE9]">
+            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden md:hidden">
+              <span className="min-w-0 truncate text-xs font-medium text-[#F2EFE9]">
                 {hiddenSpoilerNodeIds.has(dataset.rootTopicId)
                   ? HIDDEN_TOPIC_TITLE
                   : (rootNode?.title ?? headerTitle)}
               </span>
-              <span className="shrink-0 text-[11px] text-[#9CA3AF]">
-                · {conceptNodes.length}{' '}
-                {conceptNodes.length === 1 ? 'topic' : 'topics'}
+              <span className="shrink-0 whitespace-nowrap text-[11px] text-[#9CA3AF]">
+                · {conceptNodes.length}
+                <span className="hidden min-[360px]:inline">
+                  {' '}
+                  {conceptNodes.length === 1 ? 'topic' : 'topics'}
+                </span>
+                <span className="sr-only min-[360px]:hidden">
+                  {' '}
+                  {conceptNodes.length === 1
+                    ? 'topic discovered'
+                    : 'topics discovered'}
+                </span>
               </span>
             </div>
           )}
@@ -1446,6 +1462,8 @@ function ExploreWorkspace({
               hasMobileSheetOpen={panelOpen && !isJourney}
               focusMode={focusGraph.active}
               focusTargetLabel={focusTargetLabel}
+              layoutMode={layoutMode}
+              onChangeLayoutMode={setLayoutMode}
               isFullscreen={isFullscreen && !isJourney}
               trail={journeyTrail}
               rootClassification={wikidataState.data?.classification}

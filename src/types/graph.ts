@@ -24,6 +24,8 @@ export type ConceptCategory =
   | 'Lore'
   | 'Concept';
 
+export type GraphLayoutMode = 'standard' | 'organized';
+
 export type NodeExpansionStatus =
   | 'unexpanded'
   | 'loading'

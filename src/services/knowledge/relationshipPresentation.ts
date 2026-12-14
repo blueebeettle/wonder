@@ -181,7 +181,7 @@ export function presentRelationship(params: {
 
   if (prop === 'P527') {
     return {
-      label: direction === 'outgoing' ? 'Components and structure' : 'Part of',
+      label: direction === 'outgoing' ? 'Has part' : 'Part of',
       sentence:
         direction === 'outgoing'
           ? `${targetTitle} is a part of ${sourceTitle}${qSuffix}.`
@@ -192,7 +192,7 @@ export function presentRelationship(params: {
 
   if (prop === 'P361') {
     return {
-      label: direction === 'outgoing' ? 'Part of' : 'Includes',
+      label: direction === 'outgoing' ? 'Part of' : 'Has part',
       sentence:
         direction === 'outgoing'
           ? `${sourceTitle} is part of ${targetTitle}${qSuffix}.`
@@ -203,7 +203,7 @@ export function presentRelationship(params: {
 
   if (prop === 'P279') {
     return {
-      label: direction === 'outgoing' ? 'Broader concept' : 'More specific concept',
+      label: direction === 'outgoing' ? 'Subclass of' : 'Has subclass',
       sentence:
         direction === 'outgoing'
           ? `${sourceTitle} is a type of ${targetTitle}${qSuffix}.`
@@ -214,7 +214,7 @@ export function presentRelationship(params: {
 
   if (prop === 'P31') {
     return {
-      label: direction === 'outgoing' ? 'Broader category' : 'Example',
+      label: direction === 'outgoing' ? 'Instance of' : 'Has instance',
       sentence:
         direction === 'outgoing'
           ? `${sourceTitle} is an instance of ${targetTitle}${qSuffix}.`
@@ -445,13 +445,18 @@ export function classifyConnectionGroup(params: {
     }
   }
 
-  // Scientific / Natural phenomenon
+  // Scientific / Natural phenomenon (supported by either source or target category/property)
   if (
     sourceCat.includes('astrophysics') ||
     sourceCat.includes('science') ||
     sourceCat.includes('physics') ||
     sourceCat.includes('phenomenon') ||
-    sourceCat.includes('theory')
+    sourceCat.includes('theory') ||
+    targetCat.includes('structure') ||
+    targetCat.includes('theory') ||
+    targetCat.includes('phenomenon') ||
+    targetCat.includes('astrophysics') ||
+    targetCat.includes('physics')
   ) {
     if (prop === 'P527' || prop === 'P361' || targetCat.includes('structure')) {
       return { id: 'structure', label: 'Structure and components' };
@@ -466,7 +471,10 @@ export function classifyConnectionGroup(params: {
       return { id: 'theories', label: 'Related theories' };
     }
     if (targetCat.includes('phenomenon')) {
-      return { id: 'phenomena', label: 'Related phenomena' };
+      return { id: 'phenomena', label: 'Phenomena' };
+    }
+    if (targetCat.includes('astrophysics') || targetCat.includes('physics')) {
+      return { id: 'astrophysics', label: 'Astrophysics and cosmos' };
     }
   }
 

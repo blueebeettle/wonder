@@ -2,12 +2,11 @@
 
 ## 1. Repository & Git Status
 - **Branch**: `main`
-- **Latest commit**: `d79d4b2` (`feat: redesign mobile graph experience (Stage 3G.5)`). `HEAD` equals `origin/main`. Earlier commits: `35775cf` (Stage 3G.3–3G.4), `d2f287b` (Stage 3F.3–3G.2), `3cf52c1` (Stage 3F.1–3F.2).
-- **Working tree status**: **Uncommitted changes present** — Stage 3G.7 (network clarity and visual organization) is implemented and verified, but **nothing from Stage 3G.7 has been committed or pushed**. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
-- **Stage 3G.7 — new files**: `src/utils/groupedGraphLayout.ts`, `tests/networkClarity.test.ts`.
-- **Stage 3G.7 — modified files**: `src/services/knowledge/relationshipPresentation.ts`, `src/types/graph.ts`, `src/components/graph/TopicGraphNode.tsx`, `src/components/graph/TopicGraphEdge.tsx`, `src/components/graph/KnowledgeGraphCanvas.tsx`, `src/pages/ExplorePage.tsx`, `CLAUDE.md`, and `docs/*.md`.
+- **Latest commit**: `bd85d71` (`feat: improve network clarity and visual organization (Stage 3G.7)`). `HEAD` equals `origin/main`. Earlier commits: `d79d4b2` (Stage 3G.5), `35775cf` (Stage 3G.3–3G.4), `d2f287b` (Stage 3F.3–3G.2), `3cf52c1` (Stage 3F.1–3F.2).
+- **Working tree status**: **Uncommitted changes present** — Stage 3G.7.1 (final network readability polish) is implemented and verified, but **nothing from Stage 3G.7.1 has been committed or pushed**. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
+- **Stage 3G.7.1 — modified files**: `src/utils/zoomLabelPolicy.ts`, `src/services/knowledge/relationshipPresentation.ts`, `src/utils/elkLayout.ts`, `src/utils/groupedGraphLayout.ts`, `src/components/graph/TopicGraphNode.tsx`, `src/components/graph/KnowledgeGraphCanvas.tsx`, `src/pages/ExplorePage.tsx`, `tests/browserQaCorrections.test.ts`, `tests/relationshipPresentation.test.ts`, `tests/networkClarity.test.ts`, `CLAUDE.md`, and `docs/*.md`.
 - **Untracked tooling directory**: `.claude/` (dev-server entry `launch.json` used only to run the browser verification pane). **Never commit it**; it is not part of the product.
-- **Latest completed stage**: **Stage 3G.7 — Network Clarity and Visual Organization** (implemented, uncommitted, awaiting owner review & physical-device acceptance). Stage 3G.5 is committed as `d79d4b2`.
+- **Latest completed stage**: **Stage 3G.7.1 — Final Network Readability Polish** (implemented, uncommitted, awaiting owner review & physical-device acceptance). Stage 3G.7 is committed as `bd85d71`.
 - **Immediate next task**: owner review → physical-device acceptance → commit decision (see [PENDING_TASKS.md](PENDING_TASKS.md)). Do not start a new stage unprompted.
 
 ---
@@ -29,7 +28,7 @@
 - **Dev server**: `npm run dev` (default `http://localhost:5173`)
 - **Build**: `npm run build` (`tsc -b && vite build`)
 - **Lint**: `npm run lint` (`oxlint`)
-- **All unit/component regression tests** (21 files, 357 tests):
+- **All unit/component regression tests** (21 files, 361 tests):
   ```powershell
   node --test tests/*.test.ts
   ```
@@ -38,7 +37,19 @@
 ---
 
 ## 4. Latest Recorded Verification Results
-### Stage 3G.7 — Network Clarity & Visual Organization
+### Stage 3G.7.1 — Final Network Readability Polish
+**Automated** (run after the final code edit): `node --test tests/*.test.ts` — **361 tests, 361 pass, 0 fail** (357 baseline + 4 new/updated in `tests/networkClarity.test.ts`). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
+
+**Real browser** (`http://localhost:4173` production preview, emulated viewports `320×640`, `375×812`, `1366×900` — **not** a physical device):
+- **Black Holes `375×812` & `1366×900` (Organized Full Network, before vs after `3G.7.1`)**:
+  - `data-zoom-band="low"` (`35%` mobile, `40%` desktop) hid ordinary edge labels (`17/17` hidden at `40%` desktop; `1/17` or `0/17` at `35%` mobile depending on selection), ordinary node metadata, and unselected `+` buttons; zooming to `87%` (`data-zoom-band="high"`) restored node categories, expand controls, and `17/17` edge labels.
+  - Contextual regions expanded from `3` (with broad `Related topics`) to `5` (`Astrophysics and cosmos`, `Broader concepts`, `Phenomena`, `Structure and components`, `Related theories`) via target-category delegation for `Core Topic` roots without hardcoding.
+  - Deterministic AABB overlap resolution eliminated all node overlaps (`0` node-node overlaps, `0` heading-node overlaps, `0` visible edge-label overlaps, `0` center-to-center edge crossings on `375×812` and `1366×900`).
+  - Root node rendered at `244×92` px (`border-2`, `21px` editorial title, `Start` badge). Expansion reached `25` nodes (`16 → 19 → 22 → 25`) and `Explore → Home → Explore` restored the graph session cleanly.
+- **`320×640` (`One Piece`, `Cautious`)**: `One Piece · 16` + `Filters` fit cleanly at `320px` with zero topic-count clipping and `0` horizontal overflow; `12/16` nodes redacted as `Spoiler hidden` with `Protected topics` and `Hidden relationship` labels (`0` leaks).
+- **`375×812` (`Alan Turing`, `Organize network`)**: `35%` zoom, `3` regions (`Contributions and achievements`, `Organizations`, `Important people`), `0` node-node overlaps, `0` heading-node overlaps, `0` visible edge-label overlaps, `0` edge crossings. Only benign Chromium `ResizeObserver loop` notice at desktop width.
+
+### Stage 3G.7 — Network Clarity & Visual Organization (committed as `bd85d71`)
 **Automated** (run after the final code edit): `node --test tests/*.test.ts` — **357 tests, 357 pass, 0 fail** (353 baseline + 4 in `tests/networkClarity.test.ts`). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
 
 **Real browser** (`http://localhost:4173` production preview, emulated viewports `320×640`, `375×812`, `390×844`, `768×1024`, `1366×900` — **not** a physical device):

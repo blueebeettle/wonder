@@ -2,9 +2,9 @@
  * Semantic zoom for relationship labels. Pure functions so the thresholds are testable and the canvas only
  * has to feed in the current zoom.
  *
- *   zoom < 50%        low  — inactive labels are hidden (the line stays clickable)
- *   50% ≤ zoom < 80%  mid  — labels are shown, the active ones emphasised
- *   zoom ≥ 80%        high — every label is shown in full
+ *   zoom < 50%        low  — overview: only selected/hovered/focused edge labels are shown
+ *   50% ≤ zoom < 80%  mid  — normal: selected, hovered, focused, or connected-to-selected labels are shown
+ *   zoom ≥ 80%        high — close-up: every label is shown in full
  *
  * A selected, hovered or keyboard-focused relationship is always fully visible at every zoom, so it is
  * inspectable regardless of the band. Underlying nodes/edges are never touched by any of this.
@@ -66,14 +66,12 @@ export function getEdgeLabelVisibility(params: {
     isHovered,
     isFocused,
     isPlaceholder = false,
-    isCompact = false,
   } = params;
   if (isSelected || isHovered || isFocused) return 'full';
   if (band === 'high') return 'full';
   if (band === 'mid') {
-    if (isCompact) return isHighlighted ? 'full' : 'hidden';
-    return isHighlighted ? 'full' : 'muted';
+    if (isPlaceholder) return 'hidden';
+    return isHighlighted ? 'full' : 'hidden';
   }
-  if (isPlaceholder) return 'hidden';
-  return isHighlighted ? 'muted' : 'hidden';
+  return 'hidden';
 }

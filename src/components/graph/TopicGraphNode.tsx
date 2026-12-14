@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useContext } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import {
   Check,
@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { TopicNodeData } from '../../types/graph';
+import { GraphViewContext } from './graphViewContext';
 
 function getCategoryAccent(
   category: string,
@@ -48,31 +49,49 @@ export const TopicGraphNode = memo(function TopicGraphNode({
     onExpand,
   } = data;
 
+  const { zoomBand } = useContext(GraphViewContext);
+  const isOverview = zoomBand === 'low';
+  const isCloseUp = zoomBand === 'high';
+
+  const normalizedCategory = category.trim();
+  const isRawIdOrUnknown =
+    normalizedCategory.length === 0 ||
+    normalizedCategory.toLowerCase() === 'unknown' ||
+    /^[QP]\d+$/i.test(normalizedCategory);
+
   const displayCategory = isSpoilerHidden
     ? 'Hidden'
-    : category.toLowerCase() === 'unknown'
+    : isRawIdOrUnknown
       ? 'Topic'
-      : category;
+      : normalizedCategory;
   const displayTitle = isSpoilerHidden ? 'Spoiler hidden' : title;
 
   const baseBorder = isCentral
-    ? 'border-[#8B7CF6]/85 bg-[#181C26]'
-    : 'border-white/[0.14] bg-[#15181E]';
+    ? 'border-2 border-[#8B7CF6]/90 bg-[#1A1F2E] shadow-lg shadow-[#8B7CF6]/10'
+    : 'border border-white/[0.14] bg-[#15181E] shadow-md';
 
   const stateClasses = isSelected
-    ? 'border-[#A78BFA] ring-2 ring-[#8B7CF6]/65 bg-[#1B202C]'
+    ? isCentral
+      ? 'border-2 border-[#A78BFA] ring-2 ring-[#8B7CF6]/65 bg-[#1F2436] shadow-lg shadow-[#8B7CF6]/15'
+      : 'border border-[#A78BFA] ring-2 ring-[#8B7CF6]/65 bg-[#1B202C] shadow-md'
     : isHighlighted
-      ? 'border-[#38BDF8]/65 bg-[#191E28]'
+      ? isCentral
+        ? 'border-2 border-[#38BDF8]/75 bg-[#191E2C] shadow-lg'
+        : 'border border-[#38BDF8]/65 bg-[#191E28] shadow-md'
       : baseBorder;
 
   const isClickableExpand =
     expansionStatus === 'unexpanded' || expansionStatus === 'failed';
+  const showHeaderRow = !isOverview || isCentral || isSelected;
+  const showExpandControl =
+    canExpand && !isSpoilerHidden && (!isOverview || isSelected);
 
   return (
     <div
       data-node-role={isCentral ? 'root' : isSelected ? 'selected' : isVisited ? 'visited' : 'topic'}
-      className={`group relative rounded-2xl border px-4 py-3 shadow-md transition-colors duration-150 ${
-        isCentral ? 'w-[228px] min-h-[86px]' : 'w-[200px] min-h-[76px]'
+      data-zoom-band={zoomBand}
+      className={`group relative rounded-2xl px-4 py-3 transition-colors duration-150 ${
+        isCentral ? 'w-[244px] min-h-[92px]' : 'w-[200px] min-h-[76px]'
       } ${stateClasses} ${isDimmed ? 'opacity-65' : 'opacity-100'} ${
         isNewlyAdded ? 'motion-safe:animate-[fadeIn_220ms_ease-out]' : ''
       }`}
@@ -91,38 +110,43 @@ export const TopicGraphNode = memo(function TopicGraphNode({
         className="!h-1 !w-1 !border-0 !bg-transparent !opacity-0"
       />
 
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span
-            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-              isCentral ? 'bg-[#8B7CF6]' : getCategoryAccent(category, mode)
-            }`}
-          />
-          <span className="truncate text-[10px] font-medium uppercase tracking-wider text-[#A1A6B3]">
-            {displayCategory}
-          </span>
-          {isCentral && !isSpoilerHidden && (
-            <span className="shrink-0 rounded-full bg-[#8B7CF6]/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#C4B5FD]">
-              Start
-            </span>
-          )}
-          {!isCentral && isVisited && !isSpoilerHidden && (
-            <span className="shrink-0 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-1.5 py-0.5 text-[9px] font-medium text-[#7DD3FC]">
-              Visited
-            </span>
-          )}
-          {isReviewedSafe && !isSpoilerHidden && (
-            <span
-              title="Reviewed spoiler-safe"
-              className="inline-flex shrink-0 items-center text-emerald-300/80"
-            >
-              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-              <span className="sr-only">Reviewed spoiler-safe</span>
-            </span>
-          )}
-        </div>
+      {showHeaderRow && (
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            {(!isOverview || isSelected) && (
+              <>
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    isCentral ? 'bg-[#8B7CF6]' : getCategoryAccent(category, mode)
+                  }`}
+                />
+                <span className="truncate text-[10px] font-medium uppercase tracking-wider text-[#A1A6B3]">
+                  {displayCategory}
+                </span>
+              </>
+            )}
+            {isCentral && !isSpoilerHidden && (
+              <span className="shrink-0 rounded-full bg-[#8B7CF6]/25 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#D8D1FF]">
+                Start
+              </span>
+            )}
+            {!isCentral && !isOverview && isVisited && !isSpoilerHidden && (
+              <span className="shrink-0 rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-1.5 py-0.5 text-[9px] font-medium text-[#7DD3FC]">
+                Visited
+              </span>
+            )}
+            {isCloseUp && isReviewedSafe && !isSpoilerHidden && (
+              <span
+                title="Reviewed spoiler-safe"
+                className="inline-flex shrink-0 items-center text-emerald-300/80"
+              >
+                <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                <span className="sr-only">Reviewed spoiler-safe</span>
+              </span>
+            )}
+          </div>
 
-        {canExpand && !isSpoilerHidden && (
+          {showExpandControl && (
           <button
             type="button"
             onClick={(e) => {
@@ -175,14 +199,15 @@ export const TopicGraphNode = memo(function TopicGraphNode({
             {expansionStatus === 'unexpanded' && <Plus className="h-3 w-3" />}
           </button>
         )}
-      </div>
+        </div>
+      )}
 
       <p
-        className={`mt-1.5 leading-snug ${
+        className={`${showHeaderRow ? 'mt-1.5' : ''} leading-snug ${
           isSpoilerHidden ? 'italic text-[#999BA5]' : 'text-[#F0EFEA]'
         } ${
           isCentral
-            ? 'font-editorial text-[19px] font-normal tracking-tight'
+            ? 'font-editorial text-[21px] font-normal tracking-tight'
             : 'text-[14px] font-medium'
         }`}
       >

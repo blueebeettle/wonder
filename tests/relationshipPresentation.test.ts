@@ -77,7 +77,7 @@ test('presentRelationship handles forward and inverse directions accurately with
     direction: 'outgoing',
     propertyId: 'P527',
   });
-  assert.equal(hasPartOut.label, 'Components and structure');
+  assert.equal(hasPartOut.label, 'Has part');
   assert.equal(
     hasPartOut.sentence,
     'Event Horizon is a part of Black Holes.'
@@ -90,7 +90,7 @@ test('presentRelationship handles forward and inverse directions accurately with
     direction: 'outgoing',
     propertyId: 'P279',
   });
-  assert.equal(subclassOut.label, 'Broader concept');
+  assert.equal(subclassOut.label, 'Subclass of');
   assert.equal(
     subclassOut.sentence,
     'Black Holes is a type of Compact star.'

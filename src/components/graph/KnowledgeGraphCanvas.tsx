@@ -31,12 +31,16 @@ import {
 import { useViewport } from '@xyflow/react';
 import type { EntityClassification } from '../../types/knowledge';
 import {
+  assignGraphNodeGroups,
   computeGroupedNetworkLayout,
+  computeGroupRegionsFromPositions,
+  placeIncrementalOrganizedNodes,
   type GraphGroupRegion,
 } from '../../utils/groupedGraphLayout';
 import { presentRelationship } from '../../services/knowledge/relationshipPresentation';
 import type {
   GraphConceptNode,
+  GraphLayoutMode,
   GraphRelationshipEdge,
   KnowledgeGraphDataset,
   NodeExpansionStatus,
@@ -114,6 +118,8 @@ interface KnowledgeGraphCanvasProps {
   focusMode?: boolean;
   /** Spoiler-safe label for the focused topic shown in the Focus Mode indicator. */
   focusTargetLabel?: string;
+  layoutMode?: GraphLayoutMode;
+  onChangeLayoutMode?: (mode: GraphLayoutMode) => void;
   isFullscreen?: boolean;
   onSelectNode: (nodeId: string) => void;
   onSelectEdge?: (edgeId: string | null) => void;
@@ -291,6 +297,70 @@ function toFlowEdges(
   });
 }
 
+const GROUP_ACCENT_CLASSES: Record<string, { border: string; bg: string; pill: string }> = {
+  structure: {
+    border: 'border-[#8B7CF6]/35',
+    bg: 'bg-[#8B7CF6]/[0.035]',
+    pill: 'border-[#8B7CF6]/40 bg-[#141322]/95 text-[#D8D1FF]',
+  },
+  phenomena: {
+    border: 'border-[#38BDF8]/35',
+    bg: 'bg-[#38BDF8]/[0.03]',
+    pill: 'border-[#38BDF8]/40 bg-[#101A24]/95 text-[#BAE6FD]',
+  },
+  astrophysics: {
+    border: 'border-[#38BDF8]/35',
+    bg: 'bg-[#38BDF8]/[0.03]',
+    pill: 'border-[#38BDF8]/40 bg-[#101A24]/95 text-[#BAE6FD]',
+  },
+  theories: {
+    border: 'border-[#34D399]/30',
+    bg: 'bg-[#34D399]/[0.025]',
+    pill: 'border-[#34D399]/40 bg-[#101D1A]/95 text-[#A7F3D0]',
+  },
+  concepts: {
+    border: 'border-[#34D399]/30',
+    bg: 'bg-[#34D399]/[0.025]',
+    pill: 'border-[#34D399]/40 bg-[#101D1A]/95 text-[#A7F3D0]',
+  },
+  broader: {
+    border: 'border-[#FBBF24]/30',
+    bg: 'bg-[#FBBF24]/[0.025]',
+    pill: 'border-[#FBBF24]/35 bg-[#1D1910]/95 text-[#FDE68A]',
+  },
+  people: {
+    border: 'border-[#F472B6]/30',
+    bg: 'bg-[#F472B6]/[0.025]',
+    pill: 'border-[#F472B6]/35 bg-[#1E121B]/95 text-[#FBCFE8]',
+  },
+  characters: {
+    border: 'border-[#F472B6]/30',
+    bg: 'bg-[#F472B6]/[0.025]',
+    pill: 'border-[#F472B6]/35 bg-[#1E121B]/95 text-[#FBCFE8]',
+  },
+  factions: {
+    border: 'border-[#FB923C]/30',
+    bg: 'bg-[#FB923C]/[0.025]',
+    pill: 'border-[#FB923C]/35 bg-[#1E1610]/95 text-[#FED7AA]',
+  },
+  locations: {
+    border: 'border-[#60A5FA]/30',
+    bg: 'bg-[#60A5FA]/[0.025]',
+    pill: 'border-[#60A5FA]/35 bg-[#111722]/95 text-[#BFDBFE]',
+  },
+  events: {
+    border: 'border-[#FBBF24]/30',
+    bg: 'bg-[#FBBF24]/[0.025]',
+    pill: 'border-[#FBBF24]/35 bg-[#1D1910]/95 text-[#FDE68A]',
+  },
+};
+
+const DEFAULT_GROUP_ACCENT = {
+  border: 'border-white/[0.16]',
+  bg: 'bg-white/[0.02]',
+  pill: 'border-white/[0.18] bg-[#14161C]/95 text-[#D1D5DB]',
+};
+
 function GroupRegionsLayer({
   regions,
   hidden,
@@ -311,23 +381,29 @@ function GroupRegionsLayer({
           transformOrigin: '0 0',
         }}
       >
-        {regions.map((r) => (
-          <div
-            key={r.id}
-            data-graph-group-region={r.id}
-            style={{
-              left: `${r.x}px`,
-              top: `${r.y}px`,
-              width: `${r.width}px`,
-              height: `${r.height}px`,
-            }}
-            className="absolute rounded-3xl border border-dashed border-white/[0.08] bg-white/[0.015]"
-          >
-            <span className="inline-block px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
-              {r.label}
-            </span>
-          </div>
-        ))}
+        {regions.map((r) => {
+          const accent = GROUP_ACCENT_CLASSES[r.id] ?? DEFAULT_GROUP_ACCENT;
+          return (
+            <div
+              key={r.id}
+              data-graph-group-region={r.id}
+              style={{
+                left: `${r.x}px`,
+                top: `${r.y}px`,
+                width: `${r.width}px`,
+                height: `${r.height}px`,
+              }}
+              className={`absolute rounded-3xl border border-dashed ${accent.border} ${accent.bg}`}
+            >
+              <span
+                data-graph-group-heading={r.id}
+                className={`absolute -top-3.5 left-4 inline-flex items-center rounded-full border px-3 py-0.5 text-xs font-semibold tracking-wide shadow-sm ${accent.pill}`}
+              >
+                {r.label}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -356,6 +432,8 @@ function KnowledgeGraphCanvasInner({
   hasMobileSheetOpen = false,
   focusMode = false,
   focusTargetLabel,
+  layoutMode = 'standard',
+  onChangeLayoutMode,
   isFullscreen = false,
   onSelectNode,
   onSelectEdge,
@@ -383,7 +461,6 @@ function KnowledgeGraphCanvasInner({
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [groupRegions, setGroupRegions] = useState<GraphGroupRegion[]>([]);
   const [offscreenBranchNodeIds, setOffscreenBranchNodeIds] = useState<
     string[]
   >([]);
@@ -391,6 +468,10 @@ function KnowledgeGraphCanvasInner({
   const containerRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const nodesRef = useRef<Node<TopicNodeData>[]>([]);
+  const layoutModeRef = useRef<GraphLayoutMode>(layoutMode);
+  useEffect(() => {
+    layoutModeRef.current = layoutMode;
+  }, [layoutMode]);
   const layoutVersionRef = useRef<string>('');
   const pendingFitKeyRef = useRef<string>('');
   const pendingRestoreViewportRef = useRef<{
@@ -466,6 +547,52 @@ function KnowledgeGraphCanvasInner({
       `${dataset.rootTopicId}:${conceptNodes.map((n) => n.id).join(',')}:${relationshipEdges.map((e) => e.id).join(',')}`,
     [dataset.rootTopicId, conceptNodes, relationshipEdges]
   );
+
+  const recomputeRegionsForPositions = useCallback(
+    (positions: ReadonlyMap<string, { x: number; y: number }>) => {
+      const visibleConcepts = visibleNodeIds
+        ? conceptNodes.filter((n) => visibleNodeIds.has(n.id))
+        : conceptNodes;
+      const visibleRels = visibleEdgeIds
+        ? relationshipEdges.filter((e) => visibleEdgeIds.has(e.id))
+        : relationshipEdges;
+      const nodeGroups = assignGraphNodeGroups({
+        nodes: visibleConcepts,
+        edges: visibleRels,
+        rootTopicId: dataset.rootTopicId,
+        rootClassification,
+        isFictionalContext,
+        hiddenSpoilerNodeIds,
+        hiddenSpoilerEdgeIds,
+      });
+      return computeGroupRegionsFromPositions({
+        nodes: visibleConcepts,
+        positions,
+        nodeGroups,
+        rootTopicId: dataset.rootTopicId,
+      });
+    },
+    [
+      visibleNodeIds,
+      visibleEdgeIds,
+      conceptNodes,
+      relationshipEdges,
+      dataset.rootTopicId,
+      rootClassification,
+      isFictionalContext,
+      hiddenSpoilerNodeIds,
+      hiddenSpoilerEdgeIds,
+    ]
+  );
+
+  // Derive contextual group boundaries directly from current node positions when in Organized mode
+  const groupRegions = useMemo(() => {
+    if (layoutMode !== 'organized' || isParked || nodes.length === 0) {
+      return [];
+    }
+    const posMap = new Map(nodes.map((n) => [n.id, n.position]));
+    return recomputeRegionsForPositions(posMap);
+  }, [layoutMode, isParked, nodes, recomputeRegionsForPositions]);
 
   // Initial ELK layout OR incremental outward placement on expansion
   useEffect(() => {
@@ -558,21 +685,53 @@ function KnowledgeGraphCanvasInner({
         ? lastExpandedNodeId
         : dataset.rootTopicId;
 
-    const existingBoxes = currentFlowNodes.map((n) => ({
-      id: n.id,
-      position: n.position,
-      width: n.measured?.width ?? CONCEPT_NODE_WIDTH,
-      height: n.measured?.height ?? CONCEPT_NODE_HEIGHT,
-    }));
+    const existingPositions = new Map(
+      currentFlowNodes.map((n) => [n.id, n.position])
+    );
 
-    const incrementalPlacements = placeIncrementalNodes({
-      existingNodes: existingBoxes,
-      newNodeIds: newConceptIds,
-      parentNodeId: parentId,
-      rootNodeId: dataset.rootTopicId,
-      nodeWidth: CONCEPT_NODE_WIDTH,
-      nodeHeight: CONCEPT_NODE_HEIGHT,
-    });
+    let incrementalPlacements: Map<string, { x: number; y: number }>;
+
+    if (layoutModeRef.current === 'organized' && newConceptIds.length > 0) {
+      const visibleSetForOrganized = visibleNodeIds
+        ? new Set([...visibleNodeIds, ...newConceptIds])
+        : null;
+      const visibleConcepts = visibleSetForOrganized
+        ? conceptNodes.filter((n) => visibleSetForOrganized.has(n.id))
+        : conceptNodes;
+      const visibleRels = visibleEdgeIds
+        ? relationshipEdges.filter((e) => visibleEdgeIds.has(e.id))
+        : relationshipEdges;
+
+      const organizedResult = placeIncrementalOrganizedNodes({
+        nodes: visibleConcepts,
+        edges: visibleRels,
+        existingPositions,
+        newNodeIds: newConceptIds,
+        parentNodeId: parentId,
+        rootTopicId: dataset.rootTopicId,
+        rootClassification,
+        isFictionalContext,
+        hiddenSpoilerNodeIds,
+        hiddenSpoilerEdgeIds,
+      });
+      incrementalPlacements = organizedResult.placements;
+    } else {
+      const existingBoxes = currentFlowNodes.map((n) => ({
+        id: n.id,
+        position: n.position,
+        width: n.measured?.width ?? CONCEPT_NODE_WIDTH,
+        height: n.measured?.height ?? CONCEPT_NODE_HEIGHT,
+      }));
+
+      incrementalPlacements = placeIncrementalNodes({
+        existingNodes: existingBoxes,
+        newNodeIds: newConceptIds,
+        parentNodeId: parentId,
+        rootNodeId: dataset.rootTopicId,
+        nodeWidth: CONCEPT_NODE_WIDTH,
+        nodeHeight: CONCEPT_NODE_HEIGHT,
+      });
+    }
 
     const combinedPositions = new Map<string, { x: number; y: number }>();
     for (const [id, node] of existingMap.entries()) {
@@ -643,6 +802,8 @@ function KnowledgeGraphCanvasInner({
     conceptNodes,
     relationshipEdges,
     dataset,
+    rootClassification,
+    isFictionalContext,
     selectedNodeId,
     selectedEdgeId,
     highlightedNodeIds,
@@ -880,10 +1041,18 @@ function KnowledgeGraphCanvasInner({
     onSelectNode('');
   }, [onSelectEdge, onSelectNode]);
 
+  const syncViewportState = useCallback(() => {
+    if (isParked) return;
+    const z = getViewport().zoom;
+    updateZoomBand(z);
+    setZoomPercent(Math.round(z * 100));
+  }, [isParked, getViewport, updateZoomBand]);
+
   const handleFitView = useCallback(() => {
     setOffscreenBranchNodeIds([]);
     fitView(SAFE_AREA_FIT_OPTIONS);
-  }, [fitView]);
+    requestAnimationFrame(syncViewportState);
+  }, [fitView, syncViewportState]);
 
   const handleCenterOnSelected = useCallback(() => {
     setOffscreenBranchNodeIds([]);
@@ -956,10 +1125,39 @@ function KnowledgeGraphCanvasInner({
 
   const handleReorganizeGraph = useCallback(() => {
     setOffscreenBranchNodeIds([]);
-    setGroupRegions([]);
     const currentNodes = nodesRef.current;
     const currentEdges = edges;
     if (currentNodes.length === 0) return;
+
+    if (layoutMode === 'organized') {
+      const visibleConcepts = visibleNodeIds
+        ? conceptNodes.filter((n) => visibleNodeIds.has(n.id))
+        : conceptNodes;
+      const visibleRels = visibleEdgeIds
+        ? relationshipEdges.filter((e) => visibleEdgeIds.has(e.id))
+        : relationshipEdges;
+
+      const organized = computeGroupedNetworkLayout({
+        nodes: visibleConcepts,
+        edges: visibleRels,
+        rootTopicId: dataset.rootTopicId,
+        rootClassification,
+        isFictionalContext,
+        hiddenSpoilerNodeIds,
+        hiddenSpoilerEdgeIds,
+      });
+      const positionedNodes = currentNodes.map((n) => {
+        const pos = organized.positions.get(n.id);
+        return pos ? { ...n, position: pos } : n;
+      });
+      setNodes(positionedNodes);
+      persistCurrentGraphState(positionedNodes);
+      requestAnimationFrame(() => {
+        fitView(SAFE_AREA_FIT_OPTIONS);
+        requestAnimationFrame(syncViewportState);
+      });
+      return;
+    }
 
     layoutGraphWithElk(currentNodes, currentEdges, dataset.rootTopicId).then(
       (layoutedNodes) => {
@@ -967,13 +1165,35 @@ function KnowledgeGraphCanvasInner({
         persistCurrentGraphState(layoutedNodes);
         requestAnimationFrame(() => {
           fitView(SAFE_AREA_FIT_OPTIONS);
+          requestAnimationFrame(syncViewportState);
         });
       }
     );
-  }, [edges, dataset.rootTopicId, setNodes, fitView, persistCurrentGraphState]);
+  }, [
+    layoutMode,
+    edges,
+    visibleNodeIds,
+    visibleEdgeIds,
+    conceptNodes,
+    relationshipEdges,
+    dataset.rootTopicId,
+    rootClassification,
+    isFictionalContext,
+    hiddenSpoilerNodeIds,
+    hiddenSpoilerEdgeIds,
+    setNodes,
+    fitView,
+    persistCurrentGraphState,
+    syncViewportState,
+  ]);
 
   const handleOrganizeNetwork = useCallback(() => {
     setOffscreenBranchNodeIds([]);
+    if (layoutMode === 'organized') {
+      onChangeLayoutMode?.('standard');
+      return;
+    }
+
     const currentNodes = nodesRef.current;
     if (currentNodes.length === 0) return;
 
@@ -998,13 +1218,16 @@ function KnowledgeGraphCanvasInner({
       const pos = organized.positions.get(n.id);
       return pos ? { ...n, position: pos } : n;
     });
-    setGroupRegions(organized.regions);
+    onChangeLayoutMode?.('organized');
     setNodes(positionedNodes);
     persistCurrentGraphState(positionedNodes);
     requestAnimationFrame(() => {
       fitView(SAFE_AREA_FIT_OPTIONS);
+      requestAnimationFrame(syncViewportState);
     });
   }, [
+    layoutMode,
+    onChangeLayoutMode,
     visibleNodeIds,
     visibleEdgeIds,
     conceptNodes,
@@ -1017,6 +1240,7 @@ function KnowledgeGraphCanvasInner({
     setNodes,
     fitView,
     persistCurrentGraphState,
+    syncViewportState,
   ]);
 
   const handleZoomIn = useCallback(() => {
@@ -1030,7 +1254,7 @@ function KnowledgeGraphCanvasInner({
   const executeReset = useCallback(() => {
     setConfirmResetOpen(false);
     setOffscreenBranchNodeIds([]);
-    setGroupRegions([]);
+    onChangeLayoutMode?.('standard');
     layoutVersionRef.current = '';
     pendingFitKeyRef.current = '';
     pendingRestoreViewportRef.current = null;
@@ -1038,7 +1262,7 @@ function KnowledgeGraphCanvasInner({
     onPersistGraphState?.({ positions: new Map(), viewport: null });
     onSelectEdge?.(null);
     onResetGraph();
-  }, [onResetGraph, onSelectEdge, onPersistGraphState]);
+  }, [onChangeLayoutMode, onResetGraph, onSelectEdge, onPersistGraphState]);
 
   const handleResetClick = useCallback(() => {
     if (expandedNodeIds.length > 0) {
@@ -1270,17 +1494,38 @@ function KnowledgeGraphCanvasInner({
         <button
           type="button"
           onClick={handleOrganizeNetwork}
-          aria-label="Organize network"
-          title="Organize network by topic groups"
-          className="hidden h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] md:inline-flex lg:h-8 lg:w-8"
+          aria-pressed={layoutMode === 'organized'}
+          aria-label={
+            layoutMode === 'organized'
+              ? 'Return to standard layout'
+              : 'Organize network'
+          }
+          title={
+            layoutMode === 'organized'
+              ? 'Organized layout active — click to return to standard layout'
+              : 'Organize network by topic groups'
+          }
+          className={`hidden h-11 w-11 items-center justify-center rounded-lg transition-colors md:inline-flex lg:h-8 lg:w-8 ${
+            layoutMode === 'organized'
+              ? 'bg-[#38BDF8]/20 text-[#7DD3FC]'
+              : 'text-[#9CA3AF] hover:bg-[#1F242E] hover:text-[#F2EFE9]'
+          }`}
         >
           <LayoutGrid className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
         </button>
         <button
           type="button"
           onClick={handleReorganizeGraph}
-          aria-label="Reorganize graph"
-          title="Reorganize graph layout"
+          aria-label={
+            layoutMode === 'organized'
+              ? 'Re-tidy organized network'
+              : 'Reorganize graph'
+          }
+          title={
+            layoutMode === 'organized'
+              ? 'Re-tidy organized network layout'
+              : 'Reorganize graph layout'
+          }
           className="hidden h-11 w-11 items-center justify-center rounded-lg text-[#9CA3AF] transition-colors hover:bg-[#1F242E] hover:text-[#F2EFE9] md:inline-flex lg:h-8 lg:w-8"
         >
           <Network className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
@@ -1363,8 +1608,18 @@ function KnowledgeGraphCanvasInner({
             aria-label="More graph controls"
             className="absolute bottom-full left-0 z-30 mb-2 w-52 rounded-xl border border-white/[0.1] bg-[#15181E] p-1.5 shadow-xl md:hidden"
           >
-            <div className="px-3 py-1 text-[11px] font-medium text-[#9CA3AF]">
-              Zoom: {zoomPercent}%
+            <div className="flex items-center justify-between px-3 py-1 text-[11px] font-medium text-[#9CA3AF]">
+              <span>Zoom: {zoomPercent}%</span>
+              <span
+                data-layout-mode={layoutMode}
+                className={
+                  layoutMode === 'organized'
+                    ? 'rounded-full bg-[#38BDF8]/15 px-1.5 py-0.5 text-[10px] text-[#7DD3FC]'
+                    : 'text-[10px] text-[#9CA3AF]'
+                }
+              >
+                {layoutMode === 'organized' ? 'Organized' : 'Standard'}
+              </span>
             </div>
             {onToggleFocusMode && (
               <button
@@ -1411,10 +1666,19 @@ function KnowledgeGraphCanvasInner({
                 handleOrganizeNetwork();
                 setMoreMenuOpen(false);
               }}
-              className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-[#F2EFE9] hover:bg-[#1E232D]"
+              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-xs font-medium text-[#F2EFE9] hover:bg-[#1E232D]"
             >
-              <LayoutGrid className="h-4 w-4 text-[#38BDF8]" />
-              Organize network
+              <span className="flex items-center gap-2.5">
+                <LayoutGrid className="h-4 w-4 text-[#38BDF8]" />
+                {layoutMode === 'organized'
+                  ? 'Standard layout'
+                  : 'Organize network'}
+              </span>
+              {layoutMode === 'organized' && (
+                <span className="rounded-full bg-[#38BDF8]/15 px-1.5 py-0.5 text-[10px] text-[#7DD3FC]">
+                  On
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -1426,7 +1690,9 @@ function KnowledgeGraphCanvasInner({
               className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium text-[#F2EFE9] hover:bg-[#1E232D]"
             >
               <Network className="h-4 w-4 text-[#9CA3AF]" />
-              Reset layout
+              {layoutMode === 'organized'
+                ? 'Re-tidy network'
+                : 'Reset layout'}
             </button>
             {onToggleFullscreen && (
               <button

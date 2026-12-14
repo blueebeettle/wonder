@@ -5,8 +5,8 @@ import { boxesOverlap } from './incrementalLayout';
 
 const elk = new ELK();
 
-export const CENTRAL_NODE_WIDTH = 228;
-export const CENTRAL_NODE_HEIGHT = 86;
+export const CENTRAL_NODE_WIDTH = 244;
+export const CENTRAL_NODE_HEIGHT = 92;
 export const CONCEPT_NODE_WIDTH = 200;
 export const CONCEPT_NODE_HEIGHT = 76;
 
