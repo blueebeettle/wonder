@@ -58,6 +58,8 @@ import {
 import {
   computeHiddenSpoilerIds,
   DEFAULT_SPOILER_POLICY,
+  resolveExplorationNarrativeContext,
+  shouldHideSpoiler,
   SPOILER_POLICY_OPTIONS,
 } from '../services/knowledge/spoilerPolicy';
 import {
@@ -124,6 +126,7 @@ interface ExploreWorkspaceProps {
   onSelectCuratedTopic: (topicId: string) => void;
   initialSnapshot?: ExplorationWorkspaceSnapshot | null;
   onPersistWorkspace?: (snapshot: ExplorationWorkspaceSnapshot) => void;
+  hasLoreBundle?: boolean;
 }
 
 const PARTIAL_EXPANSION_MESSAGE =
@@ -150,7 +153,7 @@ function getHeaderBadge(mode: ContentMode, customLabel?: string) {
   };
 }
 
-function ExploreWorkspace({
+export function ExploreWorkspace({
   headerTitle,
   headerMode,
   headerModeLabel,
@@ -171,6 +174,7 @@ function ExploreWorkspace({
   onSelectCuratedTopic,
   initialSnapshot = null,
   onPersistWorkspace,
+  hasLoreBundle = false,
 }: ExploreWorkspaceProps) {
   const [conceptNodes, setConceptNodes] = useState<GraphConceptNode[]>(
     () => initialSnapshot?.conceptNodes ?? dataset.initialNodes
@@ -386,7 +390,7 @@ function ExploreWorkspace({
   }, [dataset]);
 
   const loadLazyDetailsForNode = useCallback(
-    async (nodeId: string, forceRetry = false) => {
+    async (nodeId: string, forceRetry = false, ignoreHidden = false) => {
       // Clearing the selection (a click on the graph background) is not a topic: the last topic's details, and any
       // load still in flight for it, are left alone so Journey can keep showing it.
       if (!nodeId) return;
@@ -399,7 +403,25 @@ function ExploreWorkspace({
       }
 
       const targetNode = nodesRef.current.find((n) => n.id === nodeId);
-      if (!targetNode) {
+      const narrative = resolveExplorationNarrativeContext({
+        headerMode,
+        remoteClassification: wikidataState.data?.classification,
+        dataset,
+        conceptNodes: nodesRef.current,
+        relationshipEdges: edgesRef.current,
+        hasLoreBundle,
+        knowledgeTopic,
+      });
+      const isNodeHidden =
+        targetNode !== undefined &&
+        shouldHideSpoiler({
+          spoilerStatus: targetNode.spoilerStatus,
+          policy: spoilerPolicy,
+          isMythological: narrative.isMythological,
+          isIndividuallyRevealed: revealedSpoilerIds.has(nodeId),
+          isFictionalContext: narrative.isSpoilerContext,
+        });
+      if (!targetNode || (!ignoreHidden && isNodeHidden)) {
         setLazyNodeDetails(null);
         return;
       }
@@ -528,7 +550,16 @@ function ExploreWorkspace({
         });
       }
     },
-    [allowDynamicExpansion, dataset.rootTopicId]
+    [
+      allowDynamicExpansion,
+      dataset,
+      headerMode,
+      wikidataState.data?.classification,
+      hasLoreBundle,
+      knowledgeTopic,
+      spoilerPolicy,
+      revealedSpoilerIds,
+    ]
   );
 
   /** Selects a topic (and loads its details) without touching the trail — used when moving along the trail. */
@@ -768,25 +799,36 @@ function ExploreWorkspace({
     [relationshipEdges]
   );
 
-  const showPerspectiveSelector = useMemo(() => {
-    const cls = wikidataState.data?.classification;
-    return (
-      headerMode === 'fictional' ||
-      cls === 'fictional-entity' ||
-      cls === 'fictional-work' ||
-      cls === 'mythological'
-    );
-  }, [headerMode, wikidataState.data?.classification]);
+  const narrativeContext = useMemo(
+    () =>
+      resolveExplorationNarrativeContext({
+        headerMode,
+        remoteClassification: wikidataState.data?.classification,
+        dataset,
+        conceptNodes,
+        relationshipEdges,
+        hasLoreBundle,
+        knowledgeTopic,
+      }),
+    [
+      headerMode,
+      wikidataState.data?.classification,
+      dataset,
+      conceptNodes,
+      relationshipEdges,
+      hasLoreBundle,
+      knowledgeTopic,
+    ]
+  );
+
+  const showPerspectiveSelector = narrativeContext.showPerspectiveControls;
+  const showSpoilerControls = narrativeContext.showSpoilerControls;
+  const isSpoilerContext = narrativeContext.isSpoilerContext;
 
   const showSpoilerNotice = useMemo(() => {
     if (spoilerDismissed) return false;
-    const cls = wikidataState.data?.classification;
-    return (
-      cls === 'fictional-entity' ||
-      cls === 'fictional-work' ||
-      (headerMode === 'fictional' && Boolean(knowledgeTopic))
-    );
-  }, [spoilerDismissed, wikidataState.data?.classification, headerMode, knowledgeTopic]);
+    return isSpoilerContext && !narrativeContext.isMythological;
+  }, [spoilerDismissed, isSpoilerContext, narrativeContext.isMythological]);
 
   const { visibleNodes, visibleEdges } = useMemo(
     () =>
@@ -845,9 +887,7 @@ function ExploreWorkspace({
   const isSelectedNodeHiddenByFilter =
     Boolean(selectedNodeId) && !visibleNodeIds.has(selectedNodeId);
 
-  const isMythologyContext =
-    wikidataState.data?.classification === 'mythological' ||
-    dataset.initialNodes[0]?.classification === 'mythological';
+  const isMythologyContext = narrativeContext.isMythological;
 
   const { hiddenNodeIds: hiddenSpoilerNodeIds, hiddenEdgeIds: hiddenSpoilerEdgeIds } =
     useMemo(
@@ -858,7 +898,7 @@ function ExploreWorkspace({
           policy: spoilerPolicy,
           isMythological: isMythologyContext,
           revealedIds: revealedSpoilerIds,
-          isFictionalContext: showPerspectiveSelector,
+          isFictionalContext: isSpoilerContext,
         }),
       [
         conceptNodes,
@@ -866,17 +906,24 @@ function ExploreWorkspace({
         spoilerPolicy,
         isMythologyContext,
         revealedSpoilerIds,
-        showPerspectiveSelector,
+        isSpoilerContext,
       ]
     );
 
-  const handleRevealSpoiler = useCallback((itemId: string) => {
-    setRevealedSpoilerIds((prev) => {
-      const next = new Set(prev);
-      next.add(itemId);
-      return next;
-    });
-  }, []);
+  const handleRevealSpoiler = useCallback(
+    (itemId: string) => {
+      const wasHidden = hiddenSpoilerNodeIds.has(itemId);
+      setRevealedSpoilerIds((prev) => {
+        const next = new Set(prev);
+        next.add(itemId);
+        return next;
+      });
+      if (wasHidden && activeSelectionRef.current === itemId) {
+        void loadLazyDetailsForNode(itemId, false, true);
+      }
+    },
+    [hiddenSpoilerNodeIds, loadLazyDetailsForNode]
+  );
 
   // Inspection and the connected-topics list read the SAME filtered view as the canvas, so a relationship
   // hidden by the perspective/category filter can never be selected or listed.
@@ -1015,7 +1062,8 @@ function ExploreWorkspace({
     },
     [setView]
   );
-  const hasFilterControls = showPerspectiveSelector || availableCategories.length > 2;
+  const hasFilterControls =
+    showPerspectiveSelector || showSpoilerControls || availableCategories.length > 2;
   const hasCategoryBar = Boolean(universeName) || availableCategories.length > 2;
 
   const renderStatusOverlays = (topClass: string) => (
@@ -1092,65 +1140,69 @@ function ExploreWorkspace({
             ))}
           </div>
 
-          {(showPerspectiveSelector || hasNoticeOrLimits) && (
+          {(showPerspectiveSelector || showSpoilerControls || hasNoticeOrLimits) && (
             <div className="flex w-full flex-wrap items-center gap-3 md:w-auto">
-              {showPerspectiveSelector && (
+              {(showPerspectiveSelector || showSpoilerControls) && (
                 <div
                   id="exploration-filters"
                   className={`${filtersOpen ? 'flex' : 'hidden'} w-full flex-wrap items-center gap-2 md:flex md:w-auto`}
                 >
-                  <div
-                    role="group"
-                    aria-label="Exploration perspective"
-                    className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
-                  >
-                    {(
-                      [
-                        { id: 'all', label: 'All' },
-                        { id: 'real-world', label: 'Real-World' },
-                        { id: 'in-universe', label: 'In-Universe' },
-                        { id: 'mythological', label: 'Mythological' },
-                      ] as const
-                    ).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setPerspective(item.id)}
-                        aria-pressed={perspective === item.id}
-                        className={`${TOUCH_CONTROL} rounded-md px-3 text-xs font-medium transition-colors md:px-2 md:py-0.5 md:text-[11px] ${
-                          perspective === item.id
-                            ? 'bg-[#21242C] text-[#F0EFEA]'
-                            : 'text-[#999BA5] hover:text-[#F0EFEA]'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
+                  {showPerspectiveSelector && (
+                    <div
+                      role="group"
+                      aria-label="Exploration perspective"
+                      className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
+                    >
+                      {(
+                        [
+                          { id: 'all', label: 'All' },
+                          { id: 'real-world', label: 'Real-World' },
+                          { id: 'in-universe', label: 'In-Universe' },
+                          { id: 'mythological', label: 'Mythological' },
+                        ] as const
+                      ).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setPerspective(item.id)}
+                          aria-pressed={perspective === item.id}
+                          className={`${TOUCH_CONTROL} rounded-md px-3 text-xs font-medium transition-colors md:px-2 md:py-0.5 md:text-[11px] ${
+                            perspective === item.id
+                              ? 'bg-[#21242C] text-[#F0EFEA]'
+                              : 'text-[#999BA5] hover:text-[#F0EFEA]'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
-                  <div
-                    role="group"
-                    aria-label="Spoiler policy"
-                    className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
-                  >
-                    <ShieldAlert className="ml-1.5 h-3 w-3 text-[#A78BFA]" />
-                    {SPOILER_POLICY_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        title={opt.description}
-                        onClick={() => setSpoilerPolicy(opt.id)}
-                        aria-pressed={spoilerPolicy === opt.id}
-                        className={`${TOUCH_CONTROL} rounded-md px-3 text-xs font-medium transition-colors md:px-2 md:py-0.5 md:text-[11px] ${
-                          spoilerPolicy === opt.id
-                            ? 'bg-[#21242C] text-[#F0EFEA]'
-                            : 'text-[#999BA5] hover:text-[#F0EFEA]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
+                  {showSpoilerControls && (
+                    <div
+                      role="group"
+                      aria-label="Spoiler policy"
+                      className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#15171C] p-0.5"
+                    >
+                      <ShieldAlert className="ml-1.5 h-3 w-3 text-[#A78BFA]" />
+                      {SPOILER_POLICY_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          title={opt.description}
+                          onClick={() => setSpoilerPolicy(opt.id)}
+                          aria-pressed={spoilerPolicy === opt.id}
+                          className={`${TOUCH_CONTROL} rounded-md px-3 text-xs font-medium transition-colors md:px-2 md:py-0.5 md:text-[11px] ${
+                            spoilerPolicy === opt.id
+                              ? 'bg-[#21242C] text-[#F0EFEA]'
+                              : 'text-[#999BA5] hover:text-[#F0EFEA]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1456,7 +1508,7 @@ function ExploreWorkspace({
               hiddenSpoilerNodeIds={hiddenSpoilerNodeIds}
               hiddenSpoilerEdgeIds={hiddenSpoilerEdgeIds}
               allowDynamicExpansion={allowDynamicExpansion}
-              showSpoilerStatus={showPerspectiveSelector}
+              showSpoilerStatus={isSpoilerContext}
               isParked={isJourney}
               reserveRightDrawer={panelOpen}
               hasMobileSheetOpen={panelOpen && !isJourney}
@@ -1467,7 +1519,7 @@ function ExploreWorkspace({
               isFullscreen={isFullscreen && !isJourney}
               trail={journeyTrail}
               rootClassification={wikidataState.data?.classification}
-              isFictionalContext={showPerspectiveSelector}
+              isFictionalContext={isSpoilerContext}
               onSelectNode={handleSelectNode}
               onSelectEdge={handleSelectEdge}
               onExpandNode={handleExpandNode}
@@ -1500,7 +1552,7 @@ function ExploreWorkspace({
               wikidataState={wikidataState}
               lazyNodeDetails={lazyNodeDetails}
               spoilerPolicy={spoilerPolicy}
-              isFictionalContext={showPerspectiveSelector}
+              isFictionalContext={isSpoilerContext}
               hiddenSpoilerNodeIds={hiddenSpoilerNodeIds}
               hiddenSpoilerEdgeIds={hiddenSpoilerEdgeIds}
               expandedNodeIds={expandedNodeIds}
@@ -1551,7 +1603,7 @@ function ExploreWorkspace({
             hiddenSpoilerEdgeIds={hiddenSpoilerEdgeIds}
             onRevealSpoiler={handleRevealSpoiler}
             spoilerPolicy={spoilerPolicy}
-            isFictionalContext={showPerspectiveSelector}
+            isFictionalContext={isSpoilerContext}
             onClose={onClosePanel}
             scrollPositionsRef={panelScrollPositionsRef}
             isMobileSheetExpanded={mobileSheetExpanded}
@@ -1660,10 +1712,48 @@ export function ExplorePage() {
     bundle: LoreResolvedBundle | null;
   }>(() => resumedSession?.loreBundleState ?? { key: null, bundle: null });
 
-  const sessionGenerationMapRef = useRef<Map<string, number>>(new Map());
-
   const activeMode: DiscoveryMode | null =
     modeParam === 'real-world' || modeParam === 'fictional' ? modeParam : null;
+
+  // Authoritative visit identity: separates topic identity (workspaceKey) from visit identity (generation).
+  // Reuses resumedSession.generation only when resuming the exact same active visit on mount;
+  // any topic switch (even A -> B -> A) allocates a fresh monotonic generation.
+  const [visitState, setVisitState] = useState<{
+    workspaceKey: string;
+    generation: number;
+  }>(() => {
+    const initKey =
+      !hasExplicitUrlTarget && resumedSession
+        ? resumedSession.sessionKey
+        : topicParam && !topicParam.startsWith('wiki:') && !topicParam.startsWith('lore:')
+          ? (() => {
+              const byId = SAMPLE_TOPICS.find((t) => t.id === topicParam);
+              return byId ? `curated:${byId.id}` : `${topicParam ?? ''}:${queryParam ?? ''}:${modeParam ?? ''}`;
+            })()
+          : !topicParam && !queryParam
+            ? `curated:${(activeMode ? SAMPLE_TOPICS.filter((t) => t.mode === activeMode)[0] : SAMPLE_TOPICS[0])?.id ?? 'black-holes'}`
+            : queryParam && activeMode === 'fictional'
+              ? (() => {
+                  const normalized = queryParam.toLowerCase();
+                  const pool = SAMPLE_TOPICS.filter((t) => t.mode === 'fictional');
+                  const byQuery = pool.find(
+                    (t) =>
+                      t.title.toLowerCase().includes(normalized) ||
+                      t.category.toLowerCase().includes(normalized) ||
+                      t.tags.some((tag) => tag.toLowerCase().includes(normalized))
+                  );
+                  return `curated:${(byQuery ?? pool[0] ?? SAMPLE_TOPICS[0]).id}`;
+                })()
+              : `${topicParam ?? ''}:${queryParam ?? ''}:${modeParam ?? ''}`;
+
+    const gen =
+      resumedSession && resumedSession.sessionKey === initKey
+        ? resumedSession.generation
+        : sessionCtx
+          ? sessionCtx.nextGeneration()
+          : 1;
+    return { workspaceKey: initKey, generation: gen };
+  });
 
   const curatedResolution = useMemo(() => {
     if (topicParam && !topicParam.startsWith('wiki:') && !topicParam.startsWith('lore:')) {
@@ -1988,25 +2078,27 @@ export function ExplorePage() {
 
   const currentSearch = effectiveSearchParams.toString();
 
+  if (visitState.workspaceKey !== workspaceKey) {
+    const nextGen = sessionCtx ? sessionCtx.nextGeneration() : visitState.generation + 1;
+    setVisitState({ workspaceKey, generation: nextGen });
+  }
+  const visitGeneration = visitState.generation;
+
   useEffect(() => {
     if (!sessionCtx) return;
-    let gen = sessionGenerationMapRef.current.get(workspaceKey);
-    if (gen === undefined) {
-      gen =
-        resumedSession && resumedSession.sessionKey === workspaceKey
-          ? resumedSession.generation
-          : sessionCtx.nextGeneration();
-      sessionGenerationMapRef.current.set(workspaceKey, gen);
-    }
     const existing = sessionCtx.getActiveSession();
     const preservedWorkspace =
-      existing && existing.sessionKey === workspaceKey
+      existing &&
+      existing.sessionKey === workspaceKey &&
+      existing.generation === visitGeneration
         ? existing.workspace
-        : resumedSession && resumedSession.sessionKey === workspaceKey
+        : resumedSession &&
+            resumedSession.sessionKey === workspaceKey &&
+            resumedSession.generation === visitGeneration
           ? resumedSession.workspace
           : null;
     sessionCtx.saveSession({
-      generation: gen,
+      generation: visitGeneration,
       sessionKey: workspaceKey,
       search: currentSearch,
       panelOpen,
@@ -2019,6 +2111,7 @@ export function ExplorePage() {
   }, [
     sessionCtx,
     workspaceKey,
+    visitGeneration,
     currentSearch,
     panelOpen,
     retrievedTopicState,
@@ -2031,17 +2124,9 @@ export function ExplorePage() {
   const handlePersistWorkspace = useCallback(
     (snapshot: ExplorationWorkspaceSnapshot) => {
       if (!sessionCtx) return;
-      let gen = sessionGenerationMapRef.current.get(workspaceKey);
-      if (gen === undefined) {
-        gen =
-          resumedSession && resumedSession.sessionKey === workspaceKey
-            ? resumedSession.generation
-            : sessionCtx.nextGeneration();
-        sessionGenerationMapRef.current.set(workspaceKey, gen);
-      }
-      sessionCtx.updateWorkspaceSnapshot(workspaceKey, gen, snapshot);
+      sessionCtx.updateWorkspaceSnapshot(workspaceKey, visitGeneration, snapshot);
     },
-    [sessionCtx, workspaceKey, resumedSession]
+    [sessionCtx, workspaceKey, visitGeneration]
   );
 
   const handleSelectCuratedTopic = (topicId: string) => {
@@ -2222,13 +2307,16 @@ export function ExplorePage() {
         : undefined;
 
   const initialWorkspaceSnapshot =
-    resumedSession && resumedSession.sessionKey === workspaceKey
+    resumedSession &&
+    resumedSession.sessionKey === workspaceKey &&
+    resumedSession.generation === visitGeneration
       ? resumedSession.workspace
       : null;
 
   return (
     <ExploreWorkspace
-      key={workspaceKey}
+      key={`${workspaceKey}:${visitGeneration}`}
+      hasLoreBundle={Boolean(activeLoreBundle)}
       headerTitle={headerTitle}
       headerMode={headerMode}
       headerModeLabel={headerModeLabel}

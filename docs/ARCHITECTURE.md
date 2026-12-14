@@ -1,6 +1,6 @@
 # Wonder — Technical Architecture
 
-This document reflects the **actual current codebase** on `main` (Stage 3G.7 committed as `bd85d71`; Stage 3G.7.1 final network readability polish implemented and uncommitted). Planned features are excluded or explicitly marked as not yet implemented.
+This document reflects the **actual current codebase** on `main` (baseline `b70670b`; Stage 3H.1 spoiler policy & session generation reliability fixes implemented and uncommitted). Planned features are excluded or explicitly marked as not yet implemented.
 
 ---
 

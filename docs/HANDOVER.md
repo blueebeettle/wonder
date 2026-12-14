@@ -2,12 +2,12 @@
 
 ## 1. Repository & Git Status
 - **Branch**: `main`
-- **Latest commit**: `bd85d71` (`feat: improve network clarity and visual organization (Stage 3G.7)`). `HEAD` equals `origin/main`. Earlier commits: `d79d4b2` (Stage 3G.5), `35775cf` (Stage 3G.3–3G.4), `d2f287b` (Stage 3F.3–3G.2), `3cf52c1` (Stage 3F.1–3F.2).
-- **Working tree status**: **Uncommitted changes present** — Stage 3G.7.1 (final network readability polish) is implemented and verified, but **nothing from Stage 3G.7.1 has been committed or pushed**. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
-- **Stage 3G.7.1 — modified files**: `src/utils/zoomLabelPolicy.ts`, `src/services/knowledge/relationshipPresentation.ts`, `src/utils/elkLayout.ts`, `src/utils/groupedGraphLayout.ts`, `src/components/graph/TopicGraphNode.tsx`, `src/components/graph/KnowledgeGraphCanvas.tsx`, `src/pages/ExplorePage.tsx`, `tests/browserQaCorrections.test.ts`, `tests/relationshipPresentation.test.ts`, `tests/networkClarity.test.ts`, `CLAUDE.md`, and `docs/*.md`.
+- **Latest commit**: `b70670b` (`docs: redesign README with screenshots and engineering overview`). `HEAD` equals `origin/main`. Earlier commits: `36feeb8` (Stage 3G.7.1), `bd85d71` (Stage 3G.7), `d79d4b2` (Stage 3G.5), `35775cf` (Stage 3G.3–3G.4).
+- **Working tree status**: **Uncommitted changes present** — Stage 3H.1 (W01 spoiler protection & W02 session generation reliability) is implemented and verified, uncommitted on `main`. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
+- **Stage 3H.1 — new/modified files**: `src/services/knowledge/spoilerPolicy.ts`, `src/pages/ExplorePage.tsx`, `tests/stage3h1Reliability.test.ts`, `CLAUDE.md`, and `docs/*.md`.
 - **Untracked tooling directory**: `.claude/` (dev-server entry `launch.json` used only to run the browser verification pane). **Never commit it**; it is not part of the product.
-- **Latest completed stage**: **Stage 3G.7.1 — Final Network Readability Polish** (implemented, uncommitted, awaiting owner review & physical-device acceptance). Stage 3G.7 is committed as `bd85d71`.
-- **Immediate next task**: owner review → physical-device acceptance → commit decision (see [PENDING_TASKS.md](PENDING_TASKS.md)). Do not start a new stage unprompted.
+- **Latest completed stage**: **Stage 3H.1 — Spoiler Policy and Exploration Session Reliability** (implemented, uncommitted, awaiting owner review).
+- **Immediate next task**: owner review → commit decision (see [PENDING_TASKS.md](PENDING_TASKS.md)). Do not start Stage 3H.2 unprompted.
 
 ---
 
@@ -28,7 +28,7 @@
 - **Dev server**: `npm run dev` (default `http://localhost:5173`)
 - **Build**: `npm run build` (`tsc -b && vite build`)
 - **Lint**: `npm run lint` (`oxlint`)
-- **All unit/component regression tests** (21 files, 361 tests):
+- **All unit/component regression tests** (22 files, 366 tests):
   ```powershell
   node --test tests/*.test.ts
   ```
@@ -37,7 +37,14 @@
 ---
 
 ## 4. Latest Recorded Verification Results
-### Stage 3G.7.1 — Final Network Readability Polish
+### Stage 3H.1 — Spoiler Policy & Exploration Session Reliability
+**Automated** (run after the final code edit): `node --test tests/*.test.ts` — **366 tests, 366 pass, 0 fail** (`tests/stage3h1Reliability.test.ts` covers W01 & W02 regressions). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
+
+**Real browser** (`http://localhost:4173` production preview, `1366×900` & `375×812` — **not** a physical device):
+- **W01 (`One Piece` & `Black Holes`, `Cautious` / `Balanced` / `Unrestricted`)**: `Void Century` redacted in `Cautious`/`Balanced`, revealed in `Unrestricted`; clicking hidden node skips Wikipedia/image loading until `Reveal this topic` (`12 → 11` hidden); `Black Holes` unaffected by fictional spoiler rules.
+- **W02 (`Black Holes → Ancient Egypt → Back → Expand/Organize/Drag → Home → Explore` & `A → B → A` mid-load)**: Restored **`Black Holes`** (`19` nodes, `Organized` mode, dragged `Singularity` position) with `0` console errors.
+
+### Stage 3G.7.1 — Final Network Readability Polish (committed as `36feeb8`)
 **Automated** (run after the final code edit): `node --test tests/*.test.ts` — **361 tests, 361 pass, 0 fail** (357 baseline + 4 new/updated in `tests/networkClarity.test.ts`). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
 
 **Real browser** (`http://localhost:4173` production preview, emulated viewports `320×640`, `375×812`, `1366×900` — **not** a physical device):

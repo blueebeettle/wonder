@@ -1,8 +1,14 @@
 import type {
   GraphConceptNode,
   GraphRelationshipEdge,
+  KnowledgeGraphDataset,
 } from '../../types/graph.ts';
-import type { SpoilerPolicy, SpoilerStatus } from '../../types/knowledge.ts';
+import type {
+  ContentMode,
+  EntityClassification,
+  SpoilerPolicy,
+  SpoilerStatus,
+} from '../../types/knowledge.ts';
 
 export const DEFAULT_SPOILER_POLICY: SpoilerPolicy = 'balanced';
 
@@ -99,6 +105,118 @@ export function selectSpoilerSafeSummary(params: {
   return { text: summary, isReviewedSubstitute: false };
 }
 
+export interface ExplorationNarrativeContext {
+  isSpoilerContext: boolean;
+  showPerspectiveControls: boolean;
+  showSpoilerControls: boolean;
+  isMythological: boolean;
+}
+
+const FICTIONAL_OR_MYTH_CLASSIFICATIONS = new Set<EntityClassification>([
+  'fictional-entity',
+  'fictional-work',
+  'mythological',
+]);
+
+function isSpoilerMarkedStatus(status?: SpoilerStatus): boolean {
+  return (
+    status === 'contains-spoilers' ||
+    status === 'explicitly-marked' ||
+    status === 'reviewed-safe'
+  );
+}
+
+/**
+ * Resolves narrative & spoiler enforcement context from all trustworthy local and remote signals,
+ * independent of UI control visibility or delayed/failed Wikidata requests.
+ */
+export function resolveExplorationNarrativeContext(params: {
+  headerMode: ContentMode;
+  remoteClassification?: EntityClassification;
+  dataset: Pick<
+    KnowledgeGraphDataset,
+    'rootTopicId' | 'initialNodes' | 'initialEdges'
+  >;
+  conceptNodes: ReadonlyArray<
+    Pick<
+      GraphConceptNode,
+      'id' | 'mode' | 'classification' | 'spoilerStatus'
+    >
+  >;
+  relationshipEdges: ReadonlyArray<
+    Pick<GraphRelationshipEdge, 'id' | 'spoilerStatus'>
+  >;
+  hasLoreBundle?: boolean;
+  knowledgeTopic?: { mode?: ContentMode; universe?: string } | null;
+}): ExplorationNarrativeContext {
+  const {
+    headerMode,
+    remoteClassification,
+    dataset,
+    conceptNodes,
+    relationshipEdges,
+    hasLoreBundle = false,
+    knowledgeTopic,
+  } = params;
+
+  const seedRoot = dataset.initialNodes[0];
+  const currentRoot = conceptNodes.find((n) => n.id === dataset.rootTopicId);
+  const effectiveCls =
+    remoteClassification ?? currentRoot?.classification ?? seedRoot?.classification;
+
+  const isFictionalOrMythCls =
+    (remoteClassification !== undefined &&
+      FICTIONAL_OR_MYTH_CLASSIFICATIONS.has(remoteClassification)) ||
+    (currentRoot?.classification !== undefined &&
+      FICTIONAL_OR_MYTH_CLASSIFICATIONS.has(currentRoot.classification)) ||
+    (seedRoot?.classification !== undefined &&
+      FICTIONAL_OR_MYTH_CLASSIFICATIONS.has(seedRoot.classification));
+
+  const hasUniverseOrLore = Boolean(knowledgeTopic?.universe || hasLoreBundle);
+
+  const hasFictionalNodes =
+    conceptNodes.some(
+      (n) =>
+        n.mode === 'fictional' ||
+        (n.classification !== undefined &&
+          FICTIONAL_OR_MYTH_CLASSIFICATIONS.has(n.classification))
+    ) ||
+    dataset.initialNodes.some(
+      (n) =>
+        n.mode === 'fictional' ||
+        (n.classification !== undefined &&
+          FICTIONAL_OR_MYTH_CLASSIFICATIONS.has(n.classification))
+    );
+
+  const hasExplicitSpoilerMarks =
+    conceptNodes.some((n) => isSpoilerMarkedStatus(n.spoilerStatus)) ||
+    relationshipEdges.some((e) => isSpoilerMarkedStatus(e.spoilerStatus)) ||
+    dataset.initialNodes.some((n) => isSpoilerMarkedStatus(n.spoilerStatus)) ||
+    dataset.initialEdges.some((e) => isSpoilerMarkedStatus(e.spoilerStatus));
+
+  const isFictionalMode =
+    headerMode === 'fictional' || knowledgeTopic?.mode === 'fictional';
+
+  const showPerspectiveControls =
+    isFictionalMode ||
+    isFictionalOrMythCls ||
+    hasUniverseOrLore ||
+    hasFictionalNodes;
+
+  const isSpoilerContext = showPerspectiveControls || hasExplicitSpoilerMarks;
+
+  const isMythological =
+    effectiveCls === 'mythological' ||
+    seedRoot?.classification === 'mythological';
+
+  return {
+    isSpoilerContext,
+    showPerspectiveControls,
+    showSpoilerControls: isSpoilerContext,
+    isMythological,
+  };
+}
+
 export function shouldHideSpoiler(params: {
   spoilerStatus?: SpoilerStatus;
   policy: SpoilerPolicy;
@@ -114,16 +232,19 @@ export function shouldHideSpoiler(params: {
     isFictionalContext = true,
   } = params;
 
-  if (!isFictionalContext) return false;
   if (isIndividuallyRevealed) return false;
   if (policy === 'unrestricted') return false;
 
+  // Explicit spoiler marks always apply under Balanced/Cautious, even if remote classification
+  // failed/delayed or the topic is viewed in a real-world creative-work mode.
   if (
     spoilerStatus === 'contains-spoilers' ||
     spoilerStatus === 'explicitly-marked'
   ) {
     return true;
   }
+
+  if (!isFictionalContext) return false;
 
   // Mythological traditions do not hide unknown status as narrative plot spoilers
   if (policy === 'cautious' && !isMythological && spoilerStatus === 'unknown') {
@@ -158,7 +279,6 @@ export function computeHiddenSpoilerIds(params: {
   } = params;
   const hiddenNodeIds = new Set<string>();
   const hiddenEdgeIds = new Set<string>();
-  if (!isFictionalContext) return { hiddenNodeIds, hiddenEdgeIds };
 
   for (const node of nodes) {
     if (
