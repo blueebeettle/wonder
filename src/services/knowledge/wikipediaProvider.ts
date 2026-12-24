@@ -22,6 +22,11 @@ import {
   type PersistedHit,
   type PersistentCacheLayerOptions,
 } from './providerCache.ts';
+import {
+  validateExternalReferenceUrl,
+  validateWikimediaArticleUrl,
+  validateWikimediaImageUrl,
+} from './urlPolicy.ts';
 
 const WIKIPEDIA_REST_SEARCH_URL =
   'https://en.wikipedia.org/w/rest.php/v1/search/page';
@@ -203,7 +208,7 @@ async function fetchVerifiedThumbnailMetadata(
       metadata: {
         licenseShortName,
         licenseUrl: meta?.LicenseUrl?.value
-          ? stripHtmlTags(meta.LicenseUrl.value)
+          ? validateExternalReferenceUrl(stripHtmlTags(meta.LicenseUrl.value))
           : undefined,
         artist: meta?.Artist?.value
           ? stripHtmlTags(meta.Artist.value)
@@ -216,9 +221,7 @@ async function fetchVerifiedThumbnailMetadata(
 }
 
 function normalizeImageUrl(url?: string): string | undefined {
-  if (!url) return undefined;
-  if (url.startsWith('//')) return `https:${url}`;
-  return url;
+  return validateWikimediaImageUrl(url);
 }
 
 export function extractWikipediaKey(idOrTitle: string): string {
@@ -285,11 +288,12 @@ const CONTENT_MODES: ReadonlySet<unknown> = new Set([
   'unknown',
 ]);
 
-/** Accepts a persisted search-results payload only if it still has the shape this provider produces. */
+/** Accepts a persisted search-results payload only if it still has the shape and safe URLs this provider produces. */
 function decodeSearchResults(
   payload: unknown
 ): KnowledgeSearchResult[] | undefined {
   if (!Array.isArray(payload)) return undefined;
+  const sanitized: KnowledgeSearchResult[] = [];
   for (const item of payload) {
     if (
       !isPlainObject(item) ||
@@ -300,11 +304,30 @@ function decodeSearchResults(
     ) {
       return undefined;
     }
+    const thumbObj = isPlainObject(item.thumbnail) ? item.thumbnail : undefined;
+    const safeThumbUrl = thumbObj
+      ? validateWikimediaImageUrl(thumbObj.url)
+      : undefined;
+    sanitized.push({
+      ...(item as unknown as KnowledgeSearchResult),
+      thumbnail:
+        safeThumbUrl && thumbObj
+          ? {
+              url: safeThumbUrl,
+              width:
+                typeof thumbObj.width === 'number' ? thumbObj.width : undefined,
+              height:
+                typeof thumbObj.height === 'number'
+                  ? thumbObj.height
+                  : undefined,
+            }
+          : undefined,
+    });
   }
-  return payload as KnowledgeSearchResult[];
+  return sanitized;
 }
 
-/** Accepts a persisted topic payload only if it still has the shape this provider produces. */
+/** Accepts a persisted topic payload only if it still has the shape, non-disambiguation status, and safe URLs this provider produces. */
 function decodeTopic(payload: unknown): KnowledgeTopic | undefined {
   if (
     !isPlainObject(payload) ||
@@ -317,10 +340,12 @@ function decodeTopic(payload: unknown): KnowledgeTopic | undefined {
     payload.provenance !== 'wikipedia' ||
     typeof payload.retrievedAt !== 'string' ||
     !Array.isArray(payload.sources) ||
-    payload.sources.length === 0
+    payload.sources.length === 0 ||
+    payload.isDisambiguation === true
   ) {
     return undefined;
   }
+  const sanitizedSources: KnowledgeTopic['sources'] = [];
   for (const source of payload.sources) {
     if (
       !isPlainObject(source) ||
@@ -331,8 +356,43 @@ function decodeTopic(payload: unknown): KnowledgeTopic | undefined {
     ) {
       return undefined;
     }
+    const safeSourceUrl =
+      source.url !== undefined
+        ? validateWikimediaArticleUrl(source.url)
+        : undefined;
+    const safeLicenseUrl =
+      source.licenseUrl !== undefined
+        ? validateExternalReferenceUrl(source.licenseUrl)
+        : undefined;
+    sanitizedSources.push({
+      ...(source as unknown as KnowledgeTopic['sources'][number]),
+      url: safeSourceUrl,
+      licenseUrl: safeLicenseUrl,
+    });
   }
-  return payload as unknown as KnowledgeTopic;
+  const thumbObj = isPlainObject(payload.thumbnail)
+    ? payload.thumbnail
+    : undefined;
+  const safeThumbUrl = thumbObj
+    ? validateWikimediaImageUrl(thumbObj.url)
+    : undefined;
+  const safeThumbLicenseUrl =
+    thumbObj && thumbObj.licenseUrl !== undefined
+      ? validateExternalReferenceUrl(thumbObj.licenseUrl)
+      : undefined;
+
+  return {
+    ...(payload as unknown as KnowledgeTopic),
+    thumbnail:
+      safeThumbUrl && thumbObj
+        ? {
+            ...(thumbObj as unknown as NonNullable<KnowledgeTopic['thumbnail']>),
+            url: safeThumbUrl,
+            licenseUrl: safeThumbLicenseUrl,
+          }
+        : undefined,
+    sources: sanitizedSources,
+  };
 }
 
 async function fetchJsonWithTimeout<T>(
@@ -781,7 +841,7 @@ export class WikipediaKnowledgeProvider implements KnowledgeProvider {
       verification?.status === 'verified' ? verification.metadata : null;
     const thumbnailUrl = verifiedImageMeta ? rawThumbnailUrl : undefined;
     const sourceUrl =
-      data.content_urls?.desktop?.page ||
+      validateWikimediaArticleUrl(data.content_urls?.desktop?.page) ??
       `https://en.wikipedia.org/wiki/${encodeURIComponent(canonicalKey)}`;
 
     const topic: KnowledgeTopic = {
@@ -828,10 +888,11 @@ export class WikipediaKnowledgeProvider implements KnowledgeProvider {
       ],
     };
 
-    // Cache only a validated response from a request that is still wanted. A summary whose thumbnail check
-    // could not complete is returned (as before) but kept in memory only, briefly: persisting it would freeze a
-    // temporary failure into a week of image-less topic pages.
-    if (!signal?.aborted) {
+    // Cache only a validated, non-disambiguation response from a request that is still wanted. A summary whose
+    // thumbnail check could not complete is returned (as before) but kept in memory only, briefly: persisting
+    // it would freeze a temporary failure into a week of image-less topic pages. Ambiguous disambiguation
+    // pages must never be persisted as authoritative resolved topic summaries.
+    if (!signal?.aborted && !isDisambiguation) {
       const complete = verification?.status !== 'unavailable';
       const expiresAt =
         this.now() + (complete ? TOPIC_SUMMARY_TTL_MS : SHORT_MEMORY_TTL_MS);

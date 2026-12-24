@@ -21,6 +21,7 @@ import {
   resolveStructuredRelationshipRedaction,
   SPOILER_DISCLAIMER,
 } from '../../services/knowledge/spoilerPolicy';
+import { validateWikimediaArticleUrl } from '../../services/knowledge/urlPolicy';
 import type {
   LazyNodeDetailsState,
   WikidataPanelState,
@@ -421,11 +422,11 @@ export function TopicInfoPanel({
                   Evidence & Provenance
                 </h3>
                 <EvidenceDetails claim={selectedEdge} hideQualifiers />
-                {wikidataUrl && (
+                {wikidataUrl && validateWikimediaArticleUrl(wikidataUrl) && (
                   <a
-                    href={wikidataUrl}
+                    href={validateWikimediaArticleUrl(wikidataUrl)}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[#7DD3FC] hover:underline"
                   >
                     Inspect source on Wikidata
@@ -829,11 +830,12 @@ export function TopicInfoPanel({
                 <Database className="h-3.5 w-3.5 text-[#8B7CF6]" />
                 <span>Structured Knowledge</span>
               </div>
-              {enrichment?.entity.id && (
+              {enrichment?.entity.id &&
+                validateWikimediaArticleUrl(enrichment.entity.source.url) && (
                 <a
-                  href={enrichment.entity.source.url}
+                  href={validateWikimediaArticleUrl(enrichment.entity.source.url)}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#7DD3FC] hover:underline"
                 >
                   {enrichment.entity.id}
@@ -948,14 +950,18 @@ export function TopicInfoPanel({
 
                 <p className="mt-3 border-t border-white/[0.06] pt-2.5 text-[10px] leading-relaxed text-[#6B7280]">
                   Statements retrieved from{' '}
-                  <a
-                    href={enrichment.entity.source.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[#9CA3AF] hover:underline"
-                  >
-                    Wikidata
-                  </a>{' '}
+                  {validateWikimediaArticleUrl(enrichment.entity.source.url) ? (
+                    <a
+                      href={validateWikimediaArticleUrl(enrichment.entity.source.url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#9CA3AF] hover:underline"
+                    >
+                      Wikidata
+                    </a>
+                  ) : (
+                    'Wikidata'
+                  )}{' '}
                   (CC0 1.0). Claims are community-curated and not independently
                   verified.
                 </p>

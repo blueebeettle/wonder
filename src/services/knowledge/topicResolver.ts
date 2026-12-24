@@ -15,25 +15,43 @@ export type NodeResolutionStatus =
   | 'disambiguation'
   | 'unresolved';
 
-export interface ResolvedNodeIdentityResult {
-  status: NodeResolutionStatus;
-  wikidataId: string | null;
-  wikiTopic?: KnowledgeTopic;
-  wikidataDescription?: string;
-  wikidataUrl?: string;
-  note?: string;
-}
+export type ResolvedNodeIdentityResult =
+  | {
+      status: 'ready';
+      wikidataId: string | null;
+      wikiTopic: KnowledgeTopic;
+      wikidataDescription?: string;
+      wikidataUrl?: string;
+      enrichment?: WikidataEnrichmentResult;
+    }
+  | {
+      status: 'wikidata-only';
+      wikidataId: string;
+      wikidataDescription?: string;
+      wikidataUrl?: string;
+      enrichment?: WikidataEnrichmentResult;
+    }
+  | {
+      status: 'disambiguation';
+      wikidataId: null;
+      note: string;
+    }
+  | {
+      status: 'unresolved';
+      wikidataId: null;
+      note: string;
+    };
 
 /**
  * Resolves canonical Wikidata identity and Wikipedia/Wikidata details for ANY graph node
  * (curated-local, lore-pack, or wikidata-discovered), without fabricating IDs or
- * silently accepting disambiguation pages.
+ * silently accepting disambiguation pages as resolved articles.
  */
 export async function resolveNodeIdentityAndDetails(params: {
   node: GraphConceptNode;
   signal?: AbortSignal;
   enrich?: boolean;
-}): Promise<ResolvedNodeIdentityResult & { enrichment?: WikidataEnrichmentResult }> {
+}): Promise<ResolvedNodeIdentityResult> {
   const { node, signal, enrich = false } = params;
   let wikidataId = getVerifiedWikidataId(node.id, node.wikidataId);
   let wikiTopic: KnowledgeTopic | undefined;
@@ -49,7 +67,6 @@ export async function resolveNodeIdentityAndDetails(params: {
         return {
           status: 'disambiguation',
           wikidataId: null,
-          wikiTopic: candidate,
           note: `"${node.title}" matches a Wikipedia disambiguation page and cannot be merged automatically.`,
         };
       }
@@ -88,9 +105,12 @@ export async function resolveNodeIdentityAndDetails(params: {
     const enwikiTitle = enrichment.entity.sitelinks.enwiki?.title;
     if (!wikiTopic && enwikiTitle) {
       try {
-        wikiTopic = await wikipediaProvider.getTopicByTitle(enwikiTitle, {
+        const candidate = await wikipediaProvider.getTopicByTitle(enwikiTitle, {
           signal,
         });
+        if (!candidate.isDisambiguation) {
+          wikiTopic = candidate;
+        }
       } catch (error) {
         if (
           signal?.aborted ||
@@ -102,8 +122,18 @@ export async function resolveNodeIdentityAndDetails(params: {
       }
     }
 
+    if (!wikiTopic) {
+      return {
+        status: 'wikidata-only',
+        wikidataId,
+        wikidataDescription: enrichment.entity.description,
+        wikidataUrl: enrichment.entity.source.url,
+        enrichment,
+      };
+    }
+
     return {
-      status: wikiTopic ? 'ready' : 'wikidata-only',
+      status: 'ready',
       wikidataId,
       wikiTopic,
       wikidataDescription: enrichment.entity.description,
@@ -116,9 +146,12 @@ export async function resolveNodeIdentityAndDetails(params: {
   const enwikiTitle = entity.sitelinks.enwiki?.title;
   if (!wikiTopic && enwikiTitle) {
     try {
-      wikiTopic = await wikipediaProvider.getTopicByTitle(enwikiTitle, {
+      const candidate = await wikipediaProvider.getTopicByTitle(enwikiTitle, {
         signal,
       });
+      if (!candidate.isDisambiguation) {
+        wikiTopic = candidate;
+      }
     } catch (error) {
       if (
         signal?.aborted ||

@@ -1,4 +1,5 @@
 import type { GraphRelationshipEdge } from '../../types/graph';
+import { validateExternalReferenceUrl } from '../../services/knowledge/urlPolicy';
 
 /** Provenance of one original claim behind a relationship (statement, qualifiers, references, source). */
 export function EvidenceDetails({
@@ -45,11 +46,12 @@ export function EvidenceDetails({
       {claim.provenance && (
         <p>
           Source:{' '}
-          {claim.provenance.url ? (
+          {claim.provenance.url &&
+          validateExternalReferenceUrl(claim.provenance.url) ? (
             <a
-              href={claim.provenance.url}
+              href={validateExternalReferenceUrl(claim.provenance.url)}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="text-[#7DD3FC] hover:underline"
             >
               {claim.provenance.title}

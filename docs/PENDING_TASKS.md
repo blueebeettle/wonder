@@ -1,9 +1,10 @@
 # Pending Tasks & Known Limitations
 
-## Status: Stage 3H.1.1 (lifecycle & regression hardening) — **implemented, uncommitted, awaiting owner review**
+## Status: Stage 3H.2 (knowledge integrity & external URL validation) — **implemented, uncommitted, awaiting owner review**
 
-- **Baseline**: `69944ce` (`HEAD` equals `origin/main`).
-- **Stage 3H.1.1 scope**: Moved authoritative visit allocation out of `ExplorePage` render/`useState` into an idempotent `activateVisit` + `useSyncExternalStore` subscription in `ExplorationSessionProvider` (Strict Mode safe, single `workspaceKey` calculation, parent/workspace share committed `visitGeneration`), added optional `generation` guard to `updatePanelOpen`, expanded `tests/stage3h1Reliability.test.ts`, and ran comparative browser QA across `b70670b` (`:4174`), Stage 3H.1.1 production (`:4173`), and React `<StrictMode>` dev (`:5173`). **366/366 tests, `tsc -b`, `oxlint` (0 warnings), and `vite build` clean.**
+- **Baseline**: `ba1372c` (`HEAD` equals `origin/main`).
+- **Stage 3H.2 scope**: Resolved **W03** (discriminated `ResolvedNodeIdentityResult` union in `topicResolver.ts` forbidding `wikiTopic` on `disambiguation`, Step 2 `isDisambiguation` checks, non-persistence of disambiguation pages in `wikipediaProvider.ts`, and strict branch handling in `ExplorePage.tsx` so ambiguous results never overwrite valid metadata/attribution) and **W10** (centralized `urlPolicy.ts` with strict HTTPS `URL` parsing, exact/bounded-subdomain rules including `thumb.wikimedia.org`, ingestion & cache-decode sanitization in Wikipedia/Wikidata providers, UI defense-in-depth checks, `rel="noopener noreferrer"`, and `referrerPolicy="no-referrer"` on thumbnails). **371/371 tests, `tsc -b`, `oxlint` (0 warnings), and `vite build` clean.**
+- **Pre-existing observation (out of scope)**: On the curated root route `/explore?topic=black-holes`, `Black Holes` displays its Wikipedia image license note without an `<img>` because `resolveTopicPresentation`'s `isRetrievedRoot` matches `knowledgeTopic.id` / `wikidataId` rather than the curated root alias `'black-holes'`. Child nodes and `/explore?topic=wiki:Black_hole` render `thumb.wikimedia.org` thumbnails normally.
 
 ### Stage 3F / 3G limitations (honest list)
 - **M1.** **Emulated, not physical.** Touch sizing, safe areas, bottom sheet, Focus Mode, and Full-Screen Graph were checked in an emulated desktop browser pane (`webview_browser` exposes single-pointer `page.mouse` only, so **multi-touch pinch-zoom was not tested**). No physical touch device, no real notch / home-indicator (`env(safe-area-inset-*)` is 0 in emulation), no Safari/iOS, no screen reader.

@@ -443,7 +443,7 @@ test('SearchSuggestions redacts protected thumbnails, descriptions, explicit tit
       description: 'Revealed as the lost royal heir in the finale.',
       provider: 'lore-pack',
       spoilerStatus: 'contains-spoilers',
-      thumbnail: { url: 'https://example.com/secret-heir.jpg', width: 100, height: 100 },
+      thumbnail: { url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/secret-heir.jpg', width: 100, height: 100 },
     },
     {
       id: 'wiki:123',
@@ -451,7 +451,7 @@ test('SearchSuggestions redacts protected thumbnails, descriptions, explicit tit
       description: 'An island with unverified spoiler status.',
       provider: 'wikipedia',
       spoilerStatus: 'unknown',
-      thumbnail: { url: 'https://example.com/island.jpg', width: 100, height: 100 },
+      thumbnail: { url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/island.jpg', width: 100, height: 100 },
     },
   ];
 

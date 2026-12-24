@@ -1,4 +1,5 @@
 import { ExternalLink } from 'lucide-react';
+import { validateExternalReferenceUrl } from '../../services/knowledge/urlPolicy';
 import type { KnowledgeFreshnessNotice } from '../../services/knowledge/knowledgeFreshness';
 import type { GraphConceptNode } from '../../types/graph';
 import type { KnowledgeSource } from '../../types/knowledge';
@@ -57,11 +58,12 @@ export function SourceAttribution({
           {activeLoreSource.license && (
             <p>
               Pack license:{' '}
-              {activeLoreSource.licenseUrl ? (
+              {activeLoreSource.licenseUrl &&
+              validateExternalReferenceUrl(activeLoreSource.licenseUrl) ? (
                 <a
-                  href={activeLoreSource.licenseUrl}
+                  href={validateExternalReferenceUrl(activeLoreSource.licenseUrl)}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-[#7DD3FC] hover:underline"
                 >
                   {activeLoreSource.license}
@@ -71,11 +73,12 @@ export function SourceAttribution({
               )}
             </p>
           )}
-          {activeLoreSource.url && (
+          {activeLoreSource.url &&
+            validateExternalReferenceUrl(activeLoreSource.url) && (
             <a
-              href={activeLoreSource.url}
+              href={validateExternalReferenceUrl(activeLoreSource.url)}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex min-h-11 items-center gap-1 md:min-h-0 text-[#A89CF8] hover:underline"
             >
               View reference source
@@ -114,11 +117,14 @@ export function SourceAttribution({
           {activeWikipediaSource.license && (
             <p>
               Text license:{' '}
-              {activeWikipediaSource.licenseUrl ? (
+              {activeWikipediaSource.licenseUrl &&
+              validateExternalReferenceUrl(activeWikipediaSource.licenseUrl) ? (
                 <a
-                  href={activeWikipediaSource.licenseUrl}
+                  href={validateExternalReferenceUrl(
+                    activeWikipediaSource.licenseUrl
+                  )}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-[#7DD3FC] hover:underline"
                 >
                   {activeWikipediaSource.license}
@@ -133,11 +139,12 @@ export function SourceAttribution({
               {activeWikipediaSource.mediaLicenseNote}
             </p>
           )}
-          {activeWikipediaSource.url && (
+          {activeWikipediaSource.url &&
+            validateExternalReferenceUrl(activeWikipediaSource.url) && (
             <a
-              href={activeWikipediaSource.url}
+              href={validateExternalReferenceUrl(activeWikipediaSource.url)}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex min-h-11 items-center gap-1 md:min-h-0 text-[#8B7CF6] hover:underline"
             >
               Read article on Wikipedia
@@ -164,11 +171,12 @@ export function SourceAttribution({
               {wikidataFreshness.text}
             </p>
           )}
-          {activeWikidataSource.url && (
+          {activeWikidataSource.url &&
+            validateExternalReferenceUrl(activeWikidataSource.url) && (
             <a
-              href={activeWikidataSource.url}
+              href={validateExternalReferenceUrl(activeWikidataSource.url)}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex min-h-11 items-center gap-1 md:min-h-0 text-[#7DD3FC] hover:underline"
             >
               View entity on Wikidata

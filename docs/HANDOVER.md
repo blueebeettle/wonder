@@ -2,12 +2,12 @@
 
 ## 1. Repository & Git Status
 - **Branch**: `main`
-- **Latest commit**: `69944ce` (`fix: enforce independent spoiler context and visit-based session generations (Stage 3H.1)`). `HEAD` equals `origin/main`. Earlier commits: `b70670b` (README redesign), `36feeb8` (Stage 3G.7.1), `bd85d71` (Stage 3G.7), `d79d4b2` (Stage 3G.5).
-- **Working tree status**: **Uncommitted changes present** — Stage 3H.1.1 (React lifecycle & StrictMode hardening + mounted browser regression) is implemented and verified, uncommitted on `main`. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
-- **Stage 3H.1.1 — modified files**: `src/hooks/useExplorationSession.ts`, `src/contexts/ExplorationSessionContext.tsx`, `src/pages/ExplorePage.tsx`, `tests/stage3h1Reliability.test.ts`, and `docs/*.md`.
+- **Latest commit**: `ba1372c` (`fix: harden visit lifecycle and session panel guard (Stage 3H.1.1)`). `HEAD` equals `origin/main`. Earlier commits: `69944ce` (Stage 3H.1), `b70670b` (README redesign), `36feeb8` (Stage 3G.7.1), `bd85d71` (Stage 3G.7).
+- **Working tree status**: **Uncommitted changes present** — Stage 3H.2 (W03 ambiguous knowledge result integrity & W10 centralized external URL validation) is implemented and verified, uncommitted on `main`. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
+- **Stage 3H.2 — new/modified files**: `src/services/knowledge/urlPolicy.ts`, `src/services/knowledge/topicResolver.ts`, `src/services/knowledge/wikipediaProvider.ts`, `src/services/knowledge/wikidataProvider.ts`, `src/pages/ExplorePage.tsx`, `src/components/SearchSuggestions.tsx`, `src/components/graph/RelationshipEvidence.tsx`, `src/components/graph/SourceAttribution.tsx`, `src/components/graph/TopicDetailParts.tsx`, `src/components/graph/TopicInfoPanel.tsx`, `tests/spoilerAudit.test.ts`, `tests/stage3h2Integrity.test.ts`, `CLAUDE.md`, and `docs/*.md`.
 - **Untracked tooling directory**: `.claude/` (dev-server entry `launch.json` used only to run the browser verification pane). **Never commit it**; it is not part of the product.
-- **Latest completed stage**: **Stage 3H.1.1 — Lifecycle and Regression Hardening** (implemented, uncommitted, awaiting owner review).
-- **Immediate next task**: owner review → commit decision (see [PENDING_TASKS.md](PENDING_TASKS.md)). Do not start Stage 3H.2 unprompted.
+- **Latest completed stage**: **Stage 3H.2 — Knowledge Integrity and External URL Validation** (implemented, uncommitted, awaiting owner review).
+- **Immediate next task**: owner review → commit decision (see [PENDING_TASKS.md](PENDING_TASKS.md)). Do not start Wonder Reader unprompted.
 
 ---
 
@@ -28,7 +28,7 @@
 - **Dev server**: `npm run dev` (default `http://localhost:5173`)
 - **Build**: `npm run build` (`tsc -b && vite build`)
 - **Lint**: `npm run lint` (`oxlint`)
-- **All unit/component regression tests** (22 files, 366 tests):
+- **All unit/component regression tests** (23 files, 371 tests):
   ```powershell
   node --test tests/*.test.ts
   ```
@@ -37,7 +37,14 @@
 ---
 
 ## 4. Latest Recorded Verification Results
-### Stage 3H.1.1 — Lifecycle & Regression Hardening
+### Stage 3H.2 — Knowledge Integrity & External URL Validation
+**Automated** (run after the final code edit): `node --test tests/*.test.ts` — **371 tests, 371 pass, 0 fail** (`tests/stage3h2Integrity.test.ts` covers W03 discriminated resolution, disambiguation non-caching, `urlPolicy` checks, cached unsafe URL sanitization, and UI link/image hardening). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
+
+**Real browser** (`http://localhost:4173` production preview, `1366×900` & `375×812` — **not** a physical device):
+- **External links & thumbnails**: Every rendered `<a target="_blank">` used `https://` and `rel="noopener noreferrer"`; after adding `thumb.wikimedia.org` to `WIKIMEDIA_IMAGE_HOSTS`, thumbnails rendered cleanly with `referrerpolicy="no-referrer"` on `Event Horizon`, `Accretion Disk`, `General Relativity`, `Neutron Stars`, `Gravitational Waves`, and `Black hole` (via search).
+- **Spoiler, expansion, continuity & mobile**: `One Piece` (`Cautious`) redacted `Void Century` (`0` DOM matches); `Black Holes` expanded `16 → 19`, preserved state across `Graph → Journey → Graph` and `Home → Explore`; mobile `375×812` had `0` horizontal overflow and `0` console errors.
+
+### Stage 3H.1.1 — Lifecycle & Regression Hardening (committed as `ba1372c`)
 **Automated** (run after the final code edit): `node --test tests/*.test.ts` — **366 tests, 366 pass, 0 fail** (`tests/stage3h1Reliability.test.ts` covers `activateVisit` idempotency, `A → B → A → B → A`, stale `updatePanelOpen` rejection, and W01 rules). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
 
 **Real browser** (production `:4173`, React `<StrictMode>` dev `:5173`, and `b70670b` baseline `:4174` — **not** a physical device):

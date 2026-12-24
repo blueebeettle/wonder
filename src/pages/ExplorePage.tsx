@@ -462,45 +462,13 @@ export function ExploreWorkspace({
           return;
         }
 
-        // Update node metadata in place when canonical identity or Wikipedia summary is resolved
-        if (resolved.wikidataId || resolved.wikiTopic) {
-          const wikipediaSource =
-            resolved.wikiTopic?.sources.find((s) => s.provider === 'wikipedia') ??
-            resolved.wikiTopic?.sources[0];
-          const updatedNodes = nodesRef.current.map((n) => {
-            if (n.id !== nodeId) return n;
-            return {
-              ...n,
-              wikidataId: resolved.wikidataId ?? n.wikidataId,
-              reviewedSummary: preserveReviewedSummary(n),
-              summary: resolved.wikiTopic?.summary ?? n.summary,
-              summarySource: wikipediaSource ?? n.summarySource,
-              entitySource: resolved.wikidataUrl
-                ? {
-                    id: `wikidata:${resolved.wikidataId}`,
-                    provider: 'wikidata' as const,
-                    title: n.title,
-                    url: resolved.wikidataUrl,
-                    retrievedAt: new Date().toISOString(),
-                    license: 'CC0 1.0',
-                    licenseUrl:
-                      'https://creativecommons.org/publicdomain/zero/1.0/',
-                  }
-                : n.entitySource,
-            };
-          });
-          nodesRef.current = updatedNodes;
-          setConceptNodes(updatedNodes);
-        }
-
         if (resolved.status === 'disambiguation') {
           const disambigState: LazyNodeDetailsState = {
             nodeId,
             status: 'disambiguation',
-            topic: resolved.wikiTopic,
             note: resolved.note,
           };
-          lazyDetailsCacheRef.current.set(nodeId, disambigState);
+          // Never cache an ambiguous disambiguation response as a resolved article or overwrite valid node metadata.
           setLazyNodeDetails(disambigState);
           return;
         }
@@ -517,6 +485,28 @@ export function ExploreWorkspace({
         }
 
         if (resolved.status === 'wikidata-only') {
+          const updatedNodes = nodesRef.current.map((n) => {
+            if (n.id !== nodeId) return n;
+            return {
+              ...n,
+              wikidataId: resolved.wikidataId ?? n.wikidataId,
+              entitySource: resolved.wikidataUrl
+                ? {
+                    id: `wikidata:${resolved.wikidataId}`,
+                    provider: 'wikidata' as const,
+                    title: n.title,
+                    url: resolved.wikidataUrl,
+                    retrievedAt: new Date().toISOString(),
+                    license: 'CC0 1.0',
+                    licenseUrl:
+                      'https://creativecommons.org/publicdomain/zero/1.0/',
+                  }
+                : n.entitySource,
+            };
+          });
+          nodesRef.current = updatedNodes;
+          setConceptNodes(updatedNodes);
+
           const wikidataOnly: LazyNodeDetailsState = {
             nodeId,
             status: 'wikidata-only',
@@ -527,6 +517,36 @@ export function ExploreWorkspace({
           setLazyNodeDetails(wikidataOnly);
           return;
         }
+
+        // Only a validated, non-disambiguation `ready` resolution may replace summary, attribution, or canonical identity.
+        const wikipediaSource =
+          resolved.wikiTopic.sources.find((s) => s.provider === 'wikipedia') ??
+          resolved.wikiTopic.sources[0];
+        const updatedNodes = nodesRef.current.map((n) => {
+          if (n.id !== nodeId) return n;
+          return {
+            ...n,
+            wikidataId: resolved.wikidataId ?? n.wikidataId,
+            reviewedSummary: preserveReviewedSummary(n),
+            summary: resolved.wikiTopic.summary ?? n.summary,
+            summarySource: wikipediaSource ?? n.summarySource,
+            entitySource:
+              resolved.wikidataUrl && resolved.wikidataId
+                ? {
+                    id: `wikidata:${resolved.wikidataId}`,
+                    provider: 'wikidata' as const,
+                    title: n.title,
+                    url: resolved.wikidataUrl,
+                    retrievedAt: new Date().toISOString(),
+                    license: 'CC0 1.0',
+                    licenseUrl:
+                      'https://creativecommons.org/publicdomain/zero/1.0/',
+                  }
+                : n.entitySource,
+          };
+        });
+        nodesRef.current = updatedNodes;
+        setConceptNodes(updatedNodes);
 
         const readyState: LazyNodeDetailsState = {
           nodeId,
@@ -672,8 +692,12 @@ export function ExploreWorkspace({
               node: targetNode,
               enrich: true,
             });
-            resolvedEnrichment = resolved.enrichment ?? null;
-            resolvedWikiTopic = resolved.wikiTopic;
+            resolvedEnrichment =
+              resolved.status === 'ready' || resolved.status === 'wikidata-only'
+                ? (resolved.enrichment ?? null)
+                : null;
+            resolvedWikiTopic =
+              resolved.status === 'ready' ? resolved.wikiTopic : undefined;
           } catch (err) {
             networkError = err;
           }

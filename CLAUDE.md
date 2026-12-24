@@ -42,7 +42,7 @@
 - **Spoiler Protection**: Enforce `shouldHideSpoiler` (`cautious`, `balanced`, `unrestricted`) consistently across search suggestions (titles for explicit spoilers, thumbnails, descriptions), central/connected/expanded nodes, `Connected in Graph`, edges, tooltips, and `aria-label`s. Never downgrade `contains-spoilers` / `explicitly-marked` to `unknown`.
 - **Exploration Views (Graph / Journey)**: `ExploreWorkspace` is the single owner of exploration state; Graph and Journey are two presentations of it. They share nodes/edges, selection, expansion state and in-flight requests, filters, spoiler policy and reveals, lazy details and cached-knowledge freshness. Journey owns no knowledge state and makes no requests: its data comes from `journeyModel.ts` (built on `buildConnectedEntries`, the filtered graph and the hidden-id sets) and `resolveTopicPresentation` (shared with the info panel). The canvas is mounted the first time Graph is shown and afterwards only parked (`invisible` + `inert` + `aria-hidden`), never unmounted by a switch, so node positions and the camera survive. Default: Journey below 768px, Graph at 768px and up; an explicit choice is stored per viewport class under `wonder.explorationView` (validated, versioned; no existing key changed).
 - **Design System ("Quiet Exploration")**: Charcoal backgrounds (`#101114`, `#12151B`, `#14171D`), surface `#191B21`, warm off-white text `#F0EFEA`/`#F2EFE9`, muted secondary `#999BA5`/`#9CA3AF`, violet `#A78BFA`/`#8B7CF6` and cyan `#67D9E8`/`#38BDF8` accents, restrained borders, no loud gradients or AI-dashboard clutter.
-- **Testing**: Run `node --test tests/*.test.ts`, `npm run build`, and `npm run lint` after edits (366 tests in 22 files at Stage 3H.1). Never claim tests passed unless actually executed after your final edit.
+- **Testing**: Run `node --test tests/*.test.ts`, `npm run build`, and `npm run lint` after edits (371 tests in 23 files at Stage 3H.2). Never claim tests passed unless actually executed after your final edit.
 
 ---
 
@@ -56,8 +56,8 @@
 ---
 
 ## Current Status & Documentation
-- **Latest completed stage**: **Stage 3H.1 — Spoiler Policy and Exploration Session Reliability** (W01 & W02 fixes implemented and verified, uncommitted on `main` over `b70670b`). Stage 3G.7.1 is committed as `36feeb8`, Stage 3G.7 as `bd85d71`, Stage 3G.5 as `d79d4b2`, Stage 3G.3–3G.4 as `35775cf`, Stage 3F.3–3G.2 as `d2f287b`, Stage 3F.1–3F.2 as `3cf52c1`, and Stage 3E as `d218b8a`.
-- **Immediate next task**: owner review / commit decision for Stage 3H.1 (see [docs/PENDING_TASKS.md](docs/PENDING_TASKS.md)). Do not start Stage 3H.2 unprompted.
+- **Latest completed stage**: **Stage 3H.2 — Knowledge Integrity and External URL Validation** (W03 & W10 implemented and verified, uncommitted on `main` over `ba1372c`). Stage 3H.1.1 is committed as `ba1372c`, Stage 3H.1 as `69944ce`, README redesign as `b70670b`, Stage 3G.7.1 as `36feeb8`, Stage 3G.7 as `bd85d71`, Stage 3G.5 as `d79d4b2`, Stage 3G.3–3G.4 as `35775cf`, Stage 3F.3–3G.2 as `d2f287b`, Stage 3F.1–3F.2 as `3cf52c1`, and Stage 3E as `d218b8a`.
+- **Immediate next task**: owner review / commit decision for Stage 3H.2 (see [docs/PENDING_TASKS.md](docs/PENDING_TASKS.md)). Do not start Wonder Reader or unrelated features unprompted.
 - **Detailed docs**:
   - [docs/HANDOVER.md](docs/HANDOVER.md) — Git state, setup, and recommended first actions
   - [docs/PENDING_TASKS.md](docs/PENDING_TASKS.md) — QA correction status, behaviour changes, and known limitations

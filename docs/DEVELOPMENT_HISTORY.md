@@ -8,7 +8,12 @@ This log summarizes every completed stage through **Stage 3F.3**.
 - **Implemented**: `MobileBottomNav.tsx`, `navItems.ts`, `ExplorationViewSwitch.tsx`, `JourneyView.tsx`, `useExplorationView.ts`, `explorationView.ts`, `journeyTrail.ts`, `journeyModel.ts`, `topicPresentation.ts`, `SourceAttribution.tsx`, `TopicDetailParts.tsx`, `modeBadge.ts`, safe-area/100dvh shell in `AppLayout.tsx`, and `inert` parked-graph accessibility.
 - **Tests**: Added `tests/explorationViewState.test.ts` and `tests/journeyView.test.ts` (333/333 passing).
 
-## Stage 3H.1.1 — Lifecycle and Regression Hardening *(Implemented, uncommitted)*
+## Stage 3H.2 — Knowledge Integrity and External URL Validation *(Implemented, uncommitted)*
+- **Objective**: Resolve independent audit findings **W03** (ambiguous disambiguation responses overwriting valid node metadata/attribution) and **W10** (centralized external URL validation, link isolation, and cache-read sanitization).
+- **Implemented**: Discriminated `ResolvedNodeIdentityResult` + Step 2 `isDisambiguation` guards (`topicResolver.ts`), disambiguation cache exclusion (`wikipediaProvider.ts`), strict `loadLazyDetailsForNode` / `handleExpandNode` narrowing (`ExplorePage.tsx`), centralized `urlPolicy.ts` (including `thumb.wikimedia.org`, `upload.wikimedia.org`, `commons.wikimedia.org`), provider/cache/UI sanitization, `rel="noopener noreferrer"`, and `referrerPolicy="no-referrer"`.
+- **Verification**: Added `tests/stage3h2Integrity.test.ts` (**371/371 passing**, `tsc -b`, `oxlint` 0 warnings/0 errors, `vite build` clean; browser-verified on `:4173` at `1366×900` and `375×812`).
+
+## Stage 3H.1.1 — Lifecycle and Regression Hardening *(Committed as `ba1372c`)*
 - **Objective**: Eliminate render/`useState`-time `nextGeneration()` mutations, deduplicate `workspaceKey` resolution, guard `updatePanelOpen` against stale same-topic updates, and run mounted-browser regression proving W02 failure on `b70670b` and pass on Stage 3H.1.1 (including React `<StrictMode>`).
 - **Implemented**: `activateVisit` + `useSyncExternalStore` visit subscription in `ExplorationSessionContext.tsx` / `useExplorationSession.ts` / `ExplorePage.tsx`, and generation-guarded `updatePanelOpen`.
 - **Verification**: `366/366` tests, `tsc -b`, `oxlint` (0 warnings/0 errors), `vite build` clean; browser-verified on `:4174` (`b70670b` reproduced W02), `:4173` (production), and `:5173` (`<StrictMode>` dev).

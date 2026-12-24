@@ -22,6 +22,10 @@ import {
   providerCacheKey,
   type PersistentCacheLayerOptions,
 } from './providerCache.ts';
+import {
+  validateExternalReferenceUrl,
+  validateWikimediaArticleUrl,
+} from './urlPolicy.ts';
 
 const WIKIDATA_API_URL = 'https://www.wikidata.org/w/api.php';
 const REQUEST_TIMEOUT_MS = 8500;
@@ -115,7 +119,35 @@ function decodeEntity(payload: unknown): KnowledgeEntity | undefined {
       return undefined;
     }
   }
-  return payload as unknown as KnowledgeEntity;
+  const sanitizedSitelinks: KnowledgeEntity['sitelinks'] = {};
+  for (const [site, rawLink] of Object.entries(payload.sitelinks)) {
+    if (isPlainObject(rawLink) && typeof rawLink.title === 'string') {
+      sanitizedSitelinks[site] = {
+        title: rawLink.title,
+        url:
+          rawLink.url !== undefined
+            ? validateWikimediaArticleUrl(rawLink.url)
+            : undefined,
+      };
+    }
+  }
+  const safeSourceUrl =
+    payload.source.url !== undefined
+      ? validateWikimediaArticleUrl(payload.source.url)
+      : undefined;
+  const safeLicenseUrl =
+    payload.source.licenseUrl !== undefined
+      ? validateExternalReferenceUrl(payload.source.licenseUrl)
+      : undefined;
+  return {
+    ...(payload as unknown as KnowledgeEntity),
+    sitelinks: sanitizedSitelinks,
+    source: {
+      ...(payload.source as unknown as KnowledgeEntity['source']),
+      url: safeSourceUrl,
+      licenseUrl: safeLicenseUrl,
+    },
+  };
 }
 
 /** A label record, as `getLabelsBatch` stores it. */
@@ -605,7 +637,7 @@ export class WikidataProvider {
         if (typeof link?.title === 'string') {
           sitelinks[site] = {
             title: link.title,
-            url: link.url,
+            url: validateWikimediaArticleUrl(link.url),
           };
         }
       }

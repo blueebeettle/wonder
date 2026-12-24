@@ -1,6 +1,6 @@
 # Wonder — Technical Architecture
 
-This document reflects the **actual current codebase** on `main` (baseline `b70670b`; Stage 3H.1 spoiler policy & session generation reliability fixes implemented and uncommitted). Planned features are excluded or explicitly marked as not yet implemented.
+This document reflects the **actual current codebase** on `main` (baseline `ba1372c`; Stage 3H.2 knowledge integrity & external URL validation implemented and uncommitted). Planned features are excluded or explicitly marked as not yet implemented.
 
 ---
 
@@ -115,6 +115,7 @@ Routes configured in `src/App.tsx` via `react-router-dom`:
   - `inFlightExpansionsRef` blocks duplicate clicks on the same node while allowing distinct nodes to expand concurrently; post-`await` commits read/update `nodesRef.current` & `edgesRef.current` synchronously.
   - `workspaceGenerationRef` increments on `handleResetGraph` and unmount to discard stale async expansions; `lazyAbortRef` aborts superseded node detail fetches.
 - **Failed lookups (`ExplorePage.tsx` + `TopicLookupRecovery.tsx`)**: the fetch effect stores a structured `TopicLookupFailure` (not a flattened string). Confirmed no-match / suggestions / disambiguation make **Edit search** the primary action and offer no Retry; only temporary failures show Retry (primary). The query is preserved and editable.
+- **External URL Validation & Recommended CSP (Stage 3H.2 — W10)**: `urlPolicy.ts` enforces resource-specific HTTPS policies (`trusted-api`, `wikimedia-article`, `wikimedia-image` allowing `upload.wikimedia.org`, `thumb.wikimedia.org`, `commons.wikimedia.org`, and `external-reference`) at provider ingestion, cache decode, and UI rendering, paired with `rel="noopener noreferrer"` and `referrerPolicy="no-referrer"`. Google Fonts are loaded from `fonts.googleapis.com` and `fonts.gstatic.com` in `index.html`. At static-deployment time, a recommended Content Security Policy is: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://upload.wikimedia.org https://thumb.wikimedia.org https://commons.wikimedia.org data:; connect-src 'self' https://en.wikipedia.org https://www.wikidata.org https://commons.wikimedia.org;`.
 
 ---
 

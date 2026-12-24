@@ -11,6 +11,7 @@ import {
   DEFAULT_SPOILER_POLICY,
   shouldHideSpoiler,
 } from '../services/knowledge/spoilerPolicy';
+import { validateWikimediaImageUrl } from '../services/knowledge/urlPolicy';
 import type { KnowledgeSearchResult, SpoilerPolicy } from '../types/knowledge';
 
 interface SearchSuggestionsProps {
@@ -135,10 +136,13 @@ export function SearchSuggestions({
                     >
                       <ShieldAlert className="h-4 w-4" />
                     </div>
-                  ) : showThumbnail && result.thumbnail ? (
+                  ) : showThumbnail &&
+                    result.thumbnail &&
+                    validateWikimediaImageUrl(result.thumbnail.url) ? (
                     <img
-                      src={result.thumbnail.url}
+                      src={validateWikimediaImageUrl(result.thumbnail.url)}
                       alt=""
+                      referrerPolicy="no-referrer"
                       className="h-9 w-9 shrink-0 rounded-lg border border-white/[0.08] object-cover"
                     />
                   ) : (

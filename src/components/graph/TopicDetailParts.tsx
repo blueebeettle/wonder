@@ -6,6 +6,10 @@ import { Check, Loader2, Plus, RefreshCw } from 'lucide-react';
 import type { LazyNodeDetailsState } from '../../types/explore';
 import type { NodeExpansionStatus } from '../../types/graph';
 import type { KnowledgeTopic } from '../../types/knowledge';
+import {
+  validateExternalReferenceUrl,
+  validateWikimediaImageUrl,
+} from '../../services/knowledge/urlPolicy';
 
 /** A licensed Wikimedia thumbnail with its credit. Only images whose licence was verified ever reach here. */
 export function TopicThumbnail({
@@ -17,21 +21,25 @@ export function TopicThumbnail({
   alt: string;
   imageClassName?: string;
 }) {
+  const safeImageUrl = validateWikimediaImageUrl(thumbnail.url);
+  if (!safeImageUrl) return null;
+  const safeLicenseUrl = validateExternalReferenceUrl(thumbnail.licenseUrl);
   return (
     <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#0F1115]">
       <img
-        src={thumbnail.url}
+        src={safeImageUrl}
         alt={alt}
+        referrerPolicy="no-referrer"
         className={`${imageClassName} w-full object-cover`}
       />
       {thumbnail.licenseShortName && (
         <div className="border-t border-white/[0.06] bg-[#15181E] px-3 py-1.5 text-[10px] text-[#9CA3AF]">
           Image license:{' '}
-          {thumbnail.licenseUrl ? (
+          {safeLicenseUrl ? (
             <a
-              href={thumbnail.licenseUrl}
+              href={safeLicenseUrl}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="text-[#7DD3FC] hover:underline"
             >
               {thumbnail.licenseShortName}
