@@ -72,6 +72,11 @@ export interface ExplorationSession {
   workspace: ExplorationWorkspaceSnapshot | null;
 }
 
+export interface CommittedVisit {
+  workspaceKey: string;
+  generation: number;
+}
+
 export interface ExplorationSessionContextValue {
   getActiveSession: () => ExplorationSession | null;
   saveSession: (session: ExplorationSession) => void;
@@ -80,8 +85,18 @@ export interface ExplorationSessionContextValue {
     generation: number,
     workspace: ExplorationWorkspaceSnapshot
   ) => void;
-  updatePanelOpen: (sessionKey: string, panelOpen: boolean) => void;
+  updatePanelOpen: (
+    sessionKey: string,
+    panelOpen: boolean,
+    generation?: number
+  ) => void;
   nextGeneration: () => number;
+  activateVisit: (
+    workspaceKey: string,
+    resumedSession?: ExplorationSession | null
+  ) => CommittedVisit;
+  getVisitSnapshot: () => CommittedVisit | null;
+  subscribeVisit: (listener: () => void) => () => void;
   clearSession: () => void;
 }
 

@@ -125,11 +125,31 @@ test('W02 reproduction: returning to a previously visited topic in the same sess
     });
 
     // If a caller reuses genA1 (the baseline bug), saveSession rejects it and active session stays Ancient Egypt.
-    // Allocating a fresh monotonic generation genA2 succeeds and supersedes genB, while stale genB writes are ignored.
-    const genA2 = ctx.nextGeneration();
-    assert.ok(genA2 > genB);
+    // Allocating a fresh monotonic generation via activateVisit succeeds and supersedes genB, while stale genB writes are ignored.
+    const v1 = ctx.activateVisit('curated:black-holes');
+    // Idempotent for the same active visit (e.g. React Strict Mode double-effect)
+    const v1Repeat = ctx.activateVisit('curated:black-holes');
+    assert.equal(v1Repeat.generation, v1.generation);
+
+    const v2 = ctx.activateVisit('curated:ancient-egypt');
+    assert.ok(v2.generation > v1.generation);
     ctx.saveSession({
-      generation: genA2,
+      generation: v2.generation,
+      sessionKey: 'curated:ancient-egypt',
+      search: 'topic=ancient-egypt',
+      panelOpen: true,
+      retrievedTopicState: null,
+      fetchState: { completedKey: null, error: null, failure: null },
+      wikidataResultState: { completedKey: null, data: null, error: null },
+      loreBundleState: { key: null, bundle: null },
+      workspace: null,
+    });
+
+    // Returning to Black Holes allocates a fresh monotonic generation (A -> B -> A)
+    const v3 = ctx.activateVisit('curated:black-holes');
+    assert.ok(v3.generation > v2.generation);
+    ctx.saveSession({
+      generation: v3.generation,
       sessionKey: 'curated:black-holes',
       search: 'topic=black-holes',
       panelOpen: true,
@@ -140,11 +160,11 @@ test('W02 reproduction: returning to a previously visited topic in the same sess
       workspace: null,
     });
     assert.equal(ctx.getActiveSession()?.sessionKey, 'curated:black-holes');
-    assert.equal(ctx.getActiveSession()?.generation, genA2);
+    assert.equal(ctx.getActiveSession()?.generation, v3.generation);
 
-    // Late unfinished B snapshot (genB < genA2) must not overwrite Black Holes
+    // Late unfinished B snapshot (v2.generation < v3.generation) must not overwrite Black Holes
     ctx.saveSession({
-      generation: genB,
+      generation: v2.generation,
       sessionKey: 'curated:ancient-egypt',
       search: 'topic=ancient-egypt',
       panelOpen: true,
@@ -156,13 +176,17 @@ test('W02 reproduction: returning to a previously visited topic in the same sess
     });
     assert.equal(ctx.getActiveSession()?.sessionKey, 'curated:black-holes');
 
-    const { readFileSync } = await import('node:fs');
-    const exploreSrc = readFileSync('src/pages/ExplorePage.tsx', 'utf8');
-    assert.equal(
-      exploreSrc.includes('sessionGenerationMapRef'),
-      false,
-      'ExplorePage must not cache visit generations by workspaceKey (topic identity)'
-    );
+    // Stale same-topic panel update (v1.generation < v3.generation) must be rejected
+    ctx.updatePanelOpen('curated:black-holes', false, v1.generation);
+    assert.equal(ctx.getActiveSession()?.panelOpen, true);
+    ctx.updatePanelOpen('curated:black-holes', false, v3.generation);
+    assert.equal(ctx.getActiveSession()?.panelOpen, false);
+
+    // Repeated navigation A -> B -> A -> B -> A keeps advancing monotonically
+    const v4 = ctx.activateVisit('curated:ancient-egypt');
+    const v5 = ctx.activateVisit('curated:black-holes');
+    assert.ok(v4.generation > v3.generation);
+    assert.ok(v5.generation > v4.generation);
   } finally {
     await vite.close();
   }

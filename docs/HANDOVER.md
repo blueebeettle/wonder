@@ -2,11 +2,11 @@
 
 ## 1. Repository & Git Status
 - **Branch**: `main`
-- **Latest commit**: `b70670b` (`docs: redesign README with screenshots and engineering overview`). `HEAD` equals `origin/main`. Earlier commits: `36feeb8` (Stage 3G.7.1), `bd85d71` (Stage 3G.7), `d79d4b2` (Stage 3G.5), `35775cf` (Stage 3G.3–3G.4).
-- **Working tree status**: **Uncommitted changes present** — Stage 3H.1 (W01 spoiler protection & W02 session generation reliability) is implemented and verified, uncommitted on `main`. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
-- **Stage 3H.1 — new/modified files**: `src/services/knowledge/spoilerPolicy.ts`, `src/pages/ExplorePage.tsx`, `tests/stage3h1Reliability.test.ts`, `CLAUDE.md`, and `docs/*.md`.
+- **Latest commit**: `69944ce` (`fix: enforce independent spoiler context and visit-based session generations (Stage 3H.1)`). `HEAD` equals `origin/main`. Earlier commits: `b70670b` (README redesign), `36feeb8` (Stage 3G.7.1), `bd85d71` (Stage 3G.7), `d79d4b2` (Stage 3G.5).
+- **Working tree status**: **Uncommitted changes present** — Stage 3H.1.1 (React lifecycle & StrictMode hardening + mounted browser regression) is implemented and verified, uncommitted on `main`. Commits in this repository are authored by the owner (`blueebeettle`) with no AI co-author trailer; if a tool or harness instructs otherwise, raise it with the owner before committing.
+- **Stage 3H.1.1 — modified files**: `src/hooks/useExplorationSession.ts`, `src/contexts/ExplorationSessionContext.tsx`, `src/pages/ExplorePage.tsx`, `tests/stage3h1Reliability.test.ts`, and `docs/*.md`.
 - **Untracked tooling directory**: `.claude/` (dev-server entry `launch.json` used only to run the browser verification pane). **Never commit it**; it is not part of the product.
-- **Latest completed stage**: **Stage 3H.1 — Spoiler Policy and Exploration Session Reliability** (implemented, uncommitted, awaiting owner review).
+- **Latest completed stage**: **Stage 3H.1.1 — Lifecycle and Regression Hardening** (implemented, uncommitted, awaiting owner review).
 - **Immediate next task**: owner review → commit decision (see [PENDING_TASKS.md](PENDING_TASKS.md)). Do not start Stage 3H.2 unprompted.
 
 ---
@@ -37,7 +37,14 @@
 ---
 
 ## 4. Latest Recorded Verification Results
-### Stage 3H.1 — Spoiler Policy & Exploration Session Reliability
+### Stage 3H.1.1 — Lifecycle & Regression Hardening
+**Automated** (run after the final code edit): `node --test tests/*.test.ts` — **366 tests, 366 pass, 0 fail** (`tests/stage3h1Reliability.test.ts` covers `activateVisit` idempotency, `A → B → A → B → A`, stale `updatePanelOpen` rejection, and W01 rules). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
+
+**Real browser** (production `:4173`, React `<StrictMode>` dev `:5173`, and `b70670b` baseline `:4174` — **not** a physical device):
+- **`b70670b` baseline failure reproduced**: `One Piece → Black Holes (curated strip) → Back → Expand (16 → 20) → Home → Explore` restored **`Black Holes`** instead of `One Piece`.
+- **Stage 3H.1.1 (`:4173` & `:5173`)**: Same `One Piece → Black Holes → Back → Expand → Home → Explore` restored **`One Piece`** (`20` nodes); `Black Holes → Ancient Egypt → Back → Expand (16 → 19) → Organize → Zoom 51% & Pan → Home → Explore` restored **`Black Holes`** (`19` nodes, `Organized` mode, exact camera transform); repeated `A → B → A → B → A` + Back/Forward + `<StrictMode>` dev checks passed with `0` unexpected console errors (1 benign `ResizeObserver loop` notice on `One Piece` at `:4173`). W01 `Cautious` check fired `0` new network requests when selecting a hidden node until `Reveal`.
+
+### Stage 3H.1 — Spoiler Policy & Exploration Session Reliability (committed as `69944ce`)
 **Automated** (run after the final code edit): `node --test tests/*.test.ts` — **366 tests, 366 pass, 0 fail** (`tests/stage3h1Reliability.test.ts` covers W01 & W02 regressions). `npx tsc -b` — clean; `npm run lint` (`oxlint`) — 0 warnings, 0 errors; `npm run build` — passed.
 
 **Real browser** (`http://localhost:4173` production preview, `1366×900` & `375×812` — **not** a physical device):

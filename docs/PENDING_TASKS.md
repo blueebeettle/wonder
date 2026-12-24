@@ -1,9 +1,9 @@
 # Pending Tasks & Known Limitations
 
-## Status: Stage 3H.1 (spoiler policy & exploration session reliability) — **implemented, uncommitted, awaiting owner review**
+## Status: Stage 3H.1.1 (lifecycle & regression hardening) — **implemented, uncommitted, awaiting owner review**
 
-- **Audit baseline**: `b70670b` (`HEAD` equals `origin/main`).
-- **Stage 3H.1 scope**: Resolved **W01** (`resolveExplorationNarrativeContext` separates spoiler/narrative enforcement from UI `showPerspectiveControls`, applies explicit `contains-spoilers`/`explicitly-marked` protections under `Cautious`/`Balanced` regardless of remote Wikidata latency/failure without affecting ordinary real-world topics, keeps spoiler controls/notices visible for locally identified works, and skips lazy Wikipedia/image requests for hidden nodes until revealed) and **W02** (separated topic identity `workspaceKey` from monotonic `visitGeneration` in `ExplorePage`, removing `sessionGenerationMapRef` so `A → B → A` allocates a fresh generation accepted by `ExplorationSessionProvider`). **366/366 tests, `tsc -b`, `oxlint` (0 warnings), and `vite build` clean; browser-verified on `:4173` (`1366×900` & `375×812`, `0` console errors).**
+- **Baseline**: `69944ce` (`HEAD` equals `origin/main`).
+- **Stage 3H.1.1 scope**: Moved authoritative visit allocation out of `ExplorePage` render/`useState` into an idempotent `activateVisit` + `useSyncExternalStore` subscription in `ExplorationSessionProvider` (Strict Mode safe, single `workspaceKey` calculation, parent/workspace share committed `visitGeneration`), added optional `generation` guard to `updatePanelOpen`, expanded `tests/stage3h1Reliability.test.ts`, and ran comparative browser QA across `b70670b` (`:4174`), Stage 3H.1.1 production (`:4173`), and React `<StrictMode>` dev (`:5173`). **366/366 tests, `tsc -b`, `oxlint` (0 warnings), and `vite build` clean.**
 
 ### Stage 3F / 3G limitations (honest list)
 - **M1.** **Emulated, not physical.** Touch sizing, safe areas, bottom sheet, Focus Mode, and Full-Screen Graph were checked in an emulated desktop browser pane (`webview_browser` exposes single-pointer `page.mouse` only, so **multi-touch pinch-zoom was not tested**). No physical touch device, no real notch / home-indicator (`env(safe-area-inset-*)` is 0 in emulation), no Safari/iOS, no screen reader.

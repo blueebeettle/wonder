@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -1715,45 +1722,12 @@ export function ExplorePage() {
   const activeMode: DiscoveryMode | null =
     modeParam === 'real-world' || modeParam === 'fictional' ? modeParam : null;
 
-  // Authoritative visit identity: separates topic identity (workspaceKey) from visit identity (generation).
-  // Reuses resumedSession.generation only when resuming the exact same active visit on mount;
-  // any topic switch (even A -> B -> A) allocates a fresh monotonic generation.
-  const [visitState, setVisitState] = useState<{
-    workspaceKey: string;
-    generation: number;
-  }>(() => {
-    const initKey =
-      !hasExplicitUrlTarget && resumedSession
-        ? resumedSession.sessionKey
-        : topicParam && !topicParam.startsWith('wiki:') && !topicParam.startsWith('lore:')
-          ? (() => {
-              const byId = SAMPLE_TOPICS.find((t) => t.id === topicParam);
-              return byId ? `curated:${byId.id}` : `${topicParam ?? ''}:${queryParam ?? ''}:${modeParam ?? ''}`;
-            })()
-          : !topicParam && !queryParam
-            ? `curated:${(activeMode ? SAMPLE_TOPICS.filter((t) => t.mode === activeMode)[0] : SAMPLE_TOPICS[0])?.id ?? 'black-holes'}`
-            : queryParam && activeMode === 'fictional'
-              ? (() => {
-                  const normalized = queryParam.toLowerCase();
-                  const pool = SAMPLE_TOPICS.filter((t) => t.mode === 'fictional');
-                  const byQuery = pool.find(
-                    (t) =>
-                      t.title.toLowerCase().includes(normalized) ||
-                      t.category.toLowerCase().includes(normalized) ||
-                      t.tags.some((tag) => tag.toLowerCase().includes(normalized))
-                  );
-                  return `curated:${(byQuery ?? pool[0] ?? SAMPLE_TOPICS[0]).id}`;
-                })()
-              : `${topicParam ?? ''}:${queryParam ?? ''}:${modeParam ?? ''}`;
-
-    const gen =
-      resumedSession && resumedSession.sessionKey === initKey
-        ? resumedSession.generation
-        : sessionCtx
-          ? sessionCtx.nextGeneration()
-          : 1;
-    return { workspaceKey: initKey, generation: gen };
-  });
+  // Authoritative visit identity is managed by ExplorationSessionProvider and read via useSyncExternalStore.
+  const committedVisit = useSyncExternalStore(
+    sessionCtx?.subscribeVisit ?? (() => () => {}),
+    sessionCtx?.getVisitSnapshot ?? (() => null),
+    () => null
+  );
 
   const curatedResolution = useMemo(() => {
     if (topicParam && !topicParam.startsWith('wiki:') && !topicParam.startsWith('lore:')) {
@@ -2078,14 +2052,23 @@ export function ExplorePage() {
 
   const currentSearch = effectiveSearchParams.toString();
 
-  if (visitState.workspaceKey !== workspaceKey) {
-    const nextGen = sessionCtx ? sessionCtx.nextGeneration() : visitState.generation + 1;
-    setVisitState({ workspaceKey, generation: nextGen });
-  }
-  const visitGeneration = visitState.generation;
+  const isVisitCommitted = sessionCtx
+    ? committedVisit !== null && committedVisit.workspaceKey === workspaceKey
+    : true;
 
   useEffect(() => {
     if (!sessionCtx) return;
+    sessionCtx.activateVisit(workspaceKey, resumedSession);
+  }, [sessionCtx, workspaceKey, resumedSession]);
+
+  const visitGeneration = sessionCtx
+    ? committedVisit !== null && committedVisit.workspaceKey === workspaceKey
+      ? committedVisit.generation
+      : null
+    : 1;
+
+  useEffect(() => {
+    if (!sessionCtx || !isVisitCommitted || visitGeneration === null) return;
     const existing = sessionCtx.getActiveSession();
     const preservedWorkspace =
       existing &&
@@ -2110,6 +2093,7 @@ export function ExplorePage() {
     });
   }, [
     sessionCtx,
+    isVisitCommitted,
     workspaceKey,
     visitGeneration,
     currentSearch,
@@ -2123,10 +2107,10 @@ export function ExplorePage() {
 
   const handlePersistWorkspace = useCallback(
     (snapshot: ExplorationWorkspaceSnapshot) => {
-      if (!sessionCtx) return;
+      if (!sessionCtx || !isVisitCommitted || visitGeneration === null) return;
       sessionCtx.updateWorkspaceSnapshot(workspaceKey, visitGeneration, snapshot);
     },
-    [sessionCtx, workspaceKey, visitGeneration]
+    [sessionCtx, isVisitCommitted, workspaceKey, visitGeneration]
   );
 
   const handleSelectCuratedTopic = (topicId: string) => {
@@ -2305,6 +2289,10 @@ export function ExplorePage() {
       : activeLoreBundle
         ? activeLoreBundle.entity.category
         : undefined;
+
+  if (!isVisitCommitted || visitGeneration === null) {
+    return <div className="h-full w-full" aria-busy="true" />;
+  }
 
   const initialWorkspaceSnapshot =
     resumedSession &&
